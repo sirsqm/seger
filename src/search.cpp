@@ -381,6 +381,11 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
                 // quiet move several plies. Clamped so the reduced search still
                 // runs at least one ply and never negative.
                 R = (int)(0.77 + std::log((double)depth) * std::log((double)moveCount) / 2.36);
+                // A node whose static eval has dropped since two plies ago is
+                // not improving, so a late quiet move there is even less likely
+                // to be the one that matters; reduce it one ply deeper. The
+                // re-search below still catches the rare move that surprises us.
+                if (!improving) ++R;
                 if (R > depth - 2) R = depth - 2;
                 if (R < 0) R = 0;
             }

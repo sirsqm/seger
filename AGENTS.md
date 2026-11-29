@@ -49,7 +49,8 @@ automation on 2026-10-10. `--max-seconds` on `selfplay.py` and the per-step
 timeouts in `preflight.py` are the two guards; keep both.
 
 Bench/signature baseline: depth 9 from startpos currently settles at
-**982,914 nodes** (~1.37 Mnps) after the aspiration, eval and ordering changes.
+**456,931 nodes** (~0.72 Mnps) after the improving-aware late-move reduction
+below (the previous baseline on the same machine was 503,804 nodes).
 The node count moves whenever the evaluation or search changes, so treat it as a
 regression tripwire rather than a constant to preserve (an older build reported
 140,502,299 nodes before the move-ordering fix cut the tree ~13x).
@@ -852,3 +853,34 @@ harness (`tools/selfplay.py --games 60 --depth 5 --parallel 4`, reference =
 Baseline reference numbers to compare against: bench depth 9 = 674876 nodes,
 ~0.9-0.95 Mnps on this machine; bench nps varies by roughly +-8% between runs,
 so it cannot resolve small speed changes -- use node counts or a large match.
+
+## 2026-11-29: improving-aware late move reduction (kept)
+
+`search()` already computed `improving` (this node's static eval above the one
+two plies back) and used it to tighten the reverse-futility, futility and
+late-move-pruning margins, but late move reductions ignored it. The reduction
+now grows by one ply when the position is *not* improving:
+
+```cpp
+R = (int)(0.77 + std::log((double)depth) * std::log((double)moveCount) / 2.36);
+if (!improving) ++R;
+if (R > depth - 2) R = depth - 2;
+```
+
+A quiet move late in the list at a node that is already getting worse is even
+less likely to be the one that matters, and the existing null-window re-search
+still catches the rare move that surprises the reduction.
+
+Measured: depth-9 startpos bench fell **503,804 -> 456,931 nodes** (-9.3%) and
+678 -> 634 ms at the same depth; 60-game depth-5 A/B (`tools/selfplay.py
+--games 60 --depth 5 --parallel 4`) against the pre-change binary scored
+**0.550 (27 W, 12 D, 21 L, about +35 Elo, +/- 88 at 95%)**. Small but positive,
+and it is a pure tree-size reduction at fixed depth, so keep it.
+
+Also tried and rejected in the same session: ordering SEE-losing captures
+(`pos_.see(m) < 0`, tested only when the victim is cheaper than the attacker)
+below the killers instead of in the capture band. It shrank the tree
+(503,804 -> 453,055 nodes) but scored only **0.392 over 60 games at depth 5**
+(18 W, 11 D, 31 L, about -77 Elo), consistent with the earlier SEE-pruning
+result: this engine's shallow search still needs those tactical captures early.
+Do not re-add without a positive match.
