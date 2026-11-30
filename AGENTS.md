@@ -884,3 +884,35 @@ below the killers instead of in the capture band. It shrank the tree
 (18 W, 11 D, 31 L, about -77 Elo), consistent with the earlier SEE-pruning
 result: this engine's shallow search still needs those tactical captures early.
 Do not re-add without a positive match.
+
+## Null-move reduction at non-improving nodes
+
+`Search::search` already tracks `improving` (static eval higher than two plies
+back) and uses it for reverse futility and for late-move reductions. It now also
+feeds the null-move reduction:
+
+```cpp
+int R = 2 + depth / 4 + (improving ? 0 : 1);
+```
+
+At a node whose static eval is falling, giving the opponent a free move is even
+more likely to still fail high, so the null-move search can be reduced one ply
+deeper there.
+
+Measured: depth-9 bench fell **456,931 -> 397,383 nodes** (-13%) and 604 -> 564
+ms at the same depth (about -6.6% wall clock per node-limited search), so the
+same depth is reached sooner in a real game. A 160-game depth-5 A/B
+(`tools/selfplay.py --games 160 --depth 5 --parallel 4`) against the pre-change
+binary scored **0.500 (70 W, 20 D, 70 L, +/- 54 at 95%)** - neutral, which is
+what a fixed-depth match must show for a pure speed-up: equal depth on both
+sides, so the extra reach cannot show up. Kept as a speed win; do not expect a
+fixed-depth match to move.
+
+Also tried and rejected in the same session: history-based LMR (one extra ply
+when `history_[piece][to] < 0`). It cut the tree 456,931 -> 427,197 nodes but
+scored **0.500 over 60 games at depth 5**, and caching the static eval in the
+transposition table (a 2-byte side array per slot, plus a lazy read after the
+probe) cut `evaluate()` calls by 9% but made bench 2-3% *slower* at -O3, and
+moving the quiescence TT probe ahead of the stand-pat evaluation was 4-5%
+slower at depth 11 with a small hash. Static eval is cheap at -O3 and the extra
+random load is not.

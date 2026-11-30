@@ -276,7 +276,10 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
     if (canNull && !inCheck && depth >= 3 && pos_.hasNonPawnMaterial(pos_.sideToMove())) {
         int eval = staticEval;
         if (eval >= beta) {
-            int R = 2 + depth / 4;
+            // A null move is a more reliable cutoff when the node is not
+            // improving (our eval is falling, so giving the opponent a free
+            // move is even more likely to still fail high), so reduce deeper.
+            int R = 2 + depth / 4 + (improving ? 0 : 1);
             pos_.makeNullMove();
             // A null move has no predecessor; the node below must not read the
             // countermove of the move that led to this node.
