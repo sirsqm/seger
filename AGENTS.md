@@ -916,3 +916,27 @@ probe) cut `evaluate()` calls by 9% but made bench 2-3% *slower* at -O3, and
 moving the quiescence TT probe ahead of the stand-pat evaluation was 4-5%
 slower at depth 11 with a small hash. Static eval is cheap at -O3 and the extra
 random load is not.
+
+## 2026-12-01: mobility is weighted per piece type
+
+`evaluate()` used to sum every piece's mobility into one counter per colour and
+score it at a uniform 3 cp (mg) / 2 cp (eg) per reachable square, so a queen's
+twenty squares counted exactly as much as a knight's eight. Mobility is now
+accumulated per piece type and scored with per-type weights — knight 4/4,
+bishop 3/3, rook 2/4, queen 1/2 (mg/eg) — folded into the existing per-piece
+loops so there is no extra array or pass over the board. The attack sets were
+already built for the threat and king-safety terms, so the change costs no
+additional move generation.
+
+Measured: bench 9 fell **397,383 nodes / 563 ms -> 334,942 nodes / 524 ms**
+(-16% nodes, -7% wall clock at the same depth), and a 60-game depth-5 A/B
+(`tools/selfplay.py --games 60 --depth 5 --parallel 4`) against the pre-change
+binary scored **0.592 (30 W, 11 D, 19 L, ~+64 Elo +/- 89 at 95%)**.
+
+Note: the first attempt used flat endgame weights (knight 3, bishop 3, rook 3,
+queen 1) and scored only **0.517 (31 W, 0 D, 29 L)** over 60 games — neutral.
+Raising the endgame weights for knights and rooks to the values above is what
+turned it into a win, so keep the endgame side of the table in mind when
+touching mobility again. Mobility weights interact with the piece-square
+tables: `make bench` moves a lot (it did here) even though the search is
+unchanged, so judge the change by the match, not by the node count.
