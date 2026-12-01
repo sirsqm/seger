@@ -187,7 +187,7 @@ constexpr int ROOK7_EG = 15;
 // bishops have few moves and every one matters; a queen has many, so counting
 // each of them at the same rate as a knight's would swamp the score.
 constexpr int MOB_MG[PIECE_TYPE_NB] = {0, 0, 4, 3, 2, 1, 0};
-constexpr int MOB_EG[PIECE_TYPE_NB] = {0, 0, 3, 3, 3, 1, 0};
+constexpr int MOB_EG[PIECE_TYPE_NB] = {0, 0, 4, 3, 4, 2, 0};
 
 // King shelter: a file beside the king with no friendly pawn on it is the
 // highway an enemy rook or queen uses. Fully open (no pawn of either colour)
