@@ -183,6 +183,12 @@ constexpr int OUTPOST_EG = 12;
 constexpr int ROOK7_MG = 25;
 constexpr int ROOK7_EG = 15;
 
+// Mobility, in centipawns per reachable square, by piece type. Knights and
+// bishops have few moves and every one matters; a queen has many, so counting
+// each of them at the same rate as a knight's would swamp the score.
+constexpr int MOB_MG[PIECE_TYPE_NB] = {0, 0, 4, 3, 2, 1, 0};
+constexpr int MOB_EG[PIECE_TYPE_NB] = {0, 0, 3, 3, 3, 1, 0};
+
 // King shelter: a file beside the king with no friendly pawn on it is the
 // highway an enemy rook or queen uses. Fully open (no pawn of either colour)
 // is worse than semi-open (only the enemy pawn is gone).
@@ -341,7 +347,7 @@ int evaluate(const Position& pos) {
 
     int mg = 0, eg = 0;
     int phase = 0;
-    int mob[COLOR_NB] = {0, 0};
+    int mob[COLOR_NB][PIECE_TYPE_NB] = {};
     uint64_t passed[COLOR_NB] = {0, 0};  // passed pawns, per colour
 
     // --- Material + piece-square + mobility --------------------------------
@@ -407,7 +413,7 @@ int evaluate(const Position& pos) {
             const uint64_t a = M.knightAtt[bitIndexOf(sq)];
             attacks[c][KNIGHT] |= a;
             minorAtt[c] |= a;
-            mob[c] += popcount(a & mobArea[c]);
+            mob[c][KNIGHT] += popcount(a & mobArea[c]);
         }
 
         for (uint64_t bb = pos.colorBB(c) & pos.pieceBB(BISHOP); bb; bb &= bb - 1) {
@@ -419,7 +425,7 @@ int evaluate(const Position& pos) {
             const uint64_t a = slidingAttacks(pos, sq, BISHOP);
             attacks[c][BISHOP] |= a;
             minorAtt[c] |= a;
-            mob[c] += popcount(a & mobArea[c]);
+            mob[c][BISHOP] += popcount(a & mobArea[c]);
         }
 
         for (uint64_t bb = pos.colorBB(c) & pos.pieceBB(ROOK); bb; bb &= bb - 1) {
@@ -430,7 +436,7 @@ int evaluate(const Position& pos) {
             eg += sign * (EG_VALUE[ROOK] + ROOK_EG_TABLE[idx]);
             const uint64_t a = slidingAttacks(pos, sq, ROOK);
             attacks[c][ROOK] |= a;
-            mob[c] += popcount(a & mobArea[c]);
+            mob[c][ROOK] += popcount(a & mobArea[c]);
         }
 
         for (uint64_t bb = pos.colorBB(c) & pos.pieceBB(QUEEN); bb; bb &= bb - 1) {
@@ -441,7 +447,7 @@ int evaluate(const Position& pos) {
             eg += sign * (EG_VALUE[QUEEN] + QUEEN_EG_TABLE[idx]);
             const uint64_t a = slidingAttacks(pos, sq, QUEEN);
             attacks[c][QUEEN] |= a;
-            mob[c] += popcount(a & mobArea[c]);
+            mob[c][QUEEN] += popcount(a & mobArea[c]);
         }
     }
 
@@ -641,9 +647,19 @@ int evaluate(const Position& pos) {
     }
 
     // --- Mobility -----------------------------------------------------------
-    // mob[] was accumulated during the board scan above, per colour.
-    mg += (mob[us] - mob[them]) * 3;
-    eg += (mob[us] - mob[them]) * 2;
+    // mob[] was accumulated during the board scan above, per colour and piece
+    // type. The weight differs by type: a knight's mobility is close to its
+    // whole value (a knight with no squares is nearly a pawn), while a queen
+    // usually has many squares and the raw count says little, so it is weighted
+    // down rather than allowed to dominate the score. Rooks gain in the endgame,
+    // when open files finally open up.
+    for (Color c : {us, them}) {
+        const int sign = (c == us) ? 1 : -1;
+        for (int pt = KNIGHT; pt <= QUEEN; ++pt) {
+            mg += sign * mob[c][pt] * MOB_MG[pt];
+            eg += sign * mob[c][pt] * MOB_EG[pt];
+        }
+    }
 
     // --- Passed pawns and king proximity (endgame) --------------------------
     // The passer's own king wants to escort it; the enemy king wants to catch
