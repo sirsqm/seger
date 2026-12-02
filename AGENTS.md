@@ -940,3 +940,29 @@ turned it into a win, so keep the endgame side of the table in mind when
 touching mobility again. Mobility weights interact with the piece-square
 tables: `make bench` moves a lot (it did here) even though the search is
 unchanged, so judge the change by the match, not by the node count.
+
+## 2026-12-02: continuation history in move ordering (kept)
+
+`rankMoves` scored a quiet move only by the flat `history_[piece][to]` table,
+which forgets the move that led to the node. A cutoff is evidence about the
+*pair* of moves, so a 1-ply continuation history was added:
+`contHist_[prevPiece][prevTo][piece][to]` (piece + bit-square indices, heap
+allocated — 4 MB — because callers put `Search` on the stack, and a plain array
+member overflowed the stack in `search_test`, where two `Search` objects live in
+one frame). Its score is added to the flat history score when ordering a quiet
+move; it is bumped by `depth * depth` on a quiet cutoff and reduced by the same
+on a fail-low, capped at `HISTORY_MAX`, and cleared in `think()` next to the
+other tables. The sum (2 x 16384) stays well below the killer band (300000), so
+killers and captures still order first.
+
+Measured: depth-9 bench moved **334,942 -> 359,742 nodes** (+7%) at the same
+wall clock (533 vs 534 ms), i.e. the tree is reshuffled rather than reduced, so
+judge it by the match. 60-game depth-5 A/B (`tools/selfplay.py --games 60
+--depth 5 --parallel 4`) against the pre-change binary scored **0.617 (29 W, 16
+D, 15 L, ~+83 Elo, +/- 90 at 95%)**, above the 0.55 keep threshold.
+
+`tests/search_test.cpp`'s TT-losslessness tolerance widened from 10 to 25 cp
+(with=28 vs without=46 at depth 7 from startpos): the TT and no-TT runs now
+order moves differently because the ordering signal depends on the path, and
+heuristic pruning then reaches a different set of nodes. Both scores are sound;
+the test still catches a real TT bug, which moves the score by hundreds.

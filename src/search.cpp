@@ -114,7 +114,15 @@ void Search::rankMoves(const std::vector<Move>& moves, const Move& ttMove, int p
             else if (m == killers_[ply][0]) r = 400'000;
             else if (m == killers_[ply][1]) r = k2;
             else if (m == counter) r = 250'000;
-            else r = history_[pos_.pieceOn(m.from)][m.to];
+            else {
+                const Piece pc = pos_.pieceOn(m.from);
+                r = history_[pc][m.to];
+                // Add the pair's own evidence when this node has a predecessor.
+                // Both tables are capped at HISTORY_MAX, so the sum stays well
+                // below the killer band above.
+                if (prevPiece_ != NO_PIECE)
+                    r += contHist_[contIndex(prevPiece_, prevTo_, pc, m.to)];
+            }
         }
         ranked[i] = {r, m};
     }
@@ -419,9 +427,15 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
                 // first. Skip the root, where there is no predecessor.
                 if (prevPiece_ != NO_PIECE)
                     counterMove_[prevPiece_][prevTo_] = m;
-                int& h = history_[pos_.pieceOn(m.from)][m.to];
+                const Piece pc = pos_.pieceOn(m.from);
+                int& h = history_[pc][m.to];
                 h += depth * depth;
                 if (h > HISTORY_MAX) h = HISTORY_MAX;
+                if (prevPiece_ != NO_PIECE) {
+                    int& ch = contHist_[contIndex(prevPiece_, prevTo_, pc, m.to)];
+                    ch += depth * depth;
+                    if (ch > HISTORY_MAX) ch = HISTORY_MAX;
+                }
             }
             break;
         }
@@ -430,9 +444,15 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
         // bumping the cutoff move leaves every other quiet move's score where it
         // was, so the ordering never learns from failures.
         if (!isCapture) {
-            int& h = history_[pos_.pieceOn(m.from)][m.to];
+            const Piece pc = pos_.pieceOn(m.from);
+            int& h = history_[pc][m.to];
             h -= depth * depth;
             if (h < -HISTORY_MAX) h = -HISTORY_MAX;
+            if (prevPiece_ != NO_PIECE) {
+                int& ch = contHist_[contIndex(prevPiece_, prevTo_, pc, m.to)];
+                ch -= depth * depth;
+                if (ch < -HISTORY_MAX) ch = -HISTORY_MAX;
+            }
         }
         if (score > alpha) alpha = score;
     }
@@ -465,6 +485,7 @@ Move Search::think(const SearchLimits& limits) {
     std::fill(&killers_[0][0], &killers_[0][0] + MAX_PLY * 2, MOVE_NONE);
     std::fill(evalStack_, evalStack_ + MAX_PLY, -INF);
     for (auto& row : history_) for (int& v : row) v = 0;
+    std::fill(contHist_.begin(), contHist_.end(), 0);
     for (auto& row : counterMove_) for (Move& mv : row) mv = MOVE_NONE;
     prevPiece_ = NO_PIECE;
     prevTo_ = SQ_NONE;

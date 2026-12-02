@@ -40,7 +40,8 @@ struct SearchLimits {
 
 class Search {
 public:
-    explicit Search(Position& pos) : pos_(pos) {}
+    explicit Search(Position& pos)
+        : pos_(pos), contHist_((size_t)PIECE_NB * 64 * PIECE_NB * 64, 0) {}
 
     // Runs an iterative-deepening search and returns the best move found.
     Move think(const SearchLimits& limits);
@@ -90,6 +91,20 @@ private:
     // answered a given opponent move once is a good guess at a node reached by
     // that same move again, so it is ordered just below the killers.
     Move counterMove_[PIECE_NB][BOARD_SIZE];
+
+    // Continuation history: the flat history table keyed by the move being
+    // ordered, plus the move that led to this node. A cutoff found after a
+    // particular predecessor is evidence about that pair of moves, not about
+    // the move on its own, so this generalises the ordering signal across
+    // nodes that the flat table cannot relate. Indexed by piece and bit-square
+    // (0..63), mirroring history_; kept on the heap because the table is 4 MB
+    // and callers put `Search` on the stack.
+    std::vector<int> contHist_;
+
+    static size_t contIndex(int prevPiece, int prevTo, int piece, int to) {
+        return ((size_t)prevPiece * 64 + (size_t)bitIndexOf(prevTo)) * (PIECE_NB * 64) +
+               (size_t)piece * 64 + (size_t)bitIndexOf(to);
+    }
     // The moving piece and destination of the move that led to the node being
     // searched, so rankMoves can look up its countermove. NO_PIECE at the root.
     // The moving piece is recorded by the parent before the move is applied,
