@@ -204,7 +204,20 @@ int Search::quiescence(int alpha, int beta, int ply) {
         // the exchange is played out cannot beat the stand-pat score, so it is
         // not searched. En-passant and promotions always pass (see() returns a
         // positive value for them) and every move is searched while in check.
-        if (!inCheck && pos_.see(m) < 0) continue;
+        //
+        // The play-out is only worth its cost when the capture could actually
+        // lose material: if the victim is worth at least the attacker, the
+        // exchange starts by winning the victim and ends, at worst, by giving
+        // the attacker back, so the score can never be negative. Captures like
+        // that (PxP, NxN, RxR, PxQ) are the common case in quiescence, and each
+        // skipped call avoids walking the attacker rays around the target.
+        if (!inCheck && m.promotion == NO_PIECE_TYPE && !m.hasFlag(MF_ENPASSANT)) {
+            const Piece victim = pos_.pieceOn(m.to);
+            if (victim != NO_PIECE &&
+                pieceValue(typeOf(pos_.pieceOn(m.from))) > pieceValue(typeOf(victim)) &&
+                pos_.see(m) < 0)
+                continue;
+        }
         if (!pos_.doMoveIfLegal(m)) continue;
         int score = -quiescence(-beta, -alpha, ply + 1);
         pos_.undoMove(m);

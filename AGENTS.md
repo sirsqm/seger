@@ -966,3 +966,23 @@ D, 15 L, ~+83 Elo, +/- 90 at 95%)**, above the 0.55 keep threshold.
 order moves differently because the ordering signal depends on the path, and
 heuristic pruning then reaches a different set of nodes. Both scores are sound;
 the test still catches a real TT bug, which moves the score by hundreds.
+
+## 2026-12-03: SEE short-circuit for non-losing captures (kept, speed)
+
+`quiescence()` called `Position::see()` on every capture to prune exchanges that
+lose material, but `see()` walks the attacker rays around the target once per
+exchange ply, and for most captures it cannot return a negative value at all: if
+the victim is worth at least the capturing piece, the exchange starts by winning
+the victim and ends, at worst, by giving the attacker back, so the score is
+non-negative. The call is now made only when the attacker is worth more than the
+victim. En passant and promotions keep the old path (`see()` returns a positive
+constant for them, so they are never pruned), and every move is still searched
+while in check.
+
+Behaviour-preserving by construction and verified so: the depth-9 bench is
+identical on every one of the eight positions (359,742 nodes, same per-position
+counts), so play does not change. Speed: six interleaved depth-12 bench pairs on
+an idle machine, mean 2118 ms baseline vs 2092 ms (-1.2%; 5 of 6 pairs faster,
+nps ~1.21M -> ~1.23M). That is small, so treat it as a cheap removal of work on
+the hottest capture path, not a headline gain. No A/B match was run: the tree is
+identical, so a fixed-depth match can only score 0.500.
