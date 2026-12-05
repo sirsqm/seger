@@ -41,7 +41,9 @@ struct SearchLimits {
 class Search {
 public:
     explicit Search(Position& pos)
-        : pos_(pos), contHist_((size_t)PIECE_NB * 64 * PIECE_NB * 64, 0) {}
+        : pos_(pos),
+          contHist_((size_t)PIECE_NB * 64 * PIECE_NB * 64, 0),
+          contHist2_((size_t)PIECE_NB * 64 * PIECE_NB * 64, 0) {}
 
     // Runs an iterative-deepening search and returns the best move found.
     Move think(const SearchLimits& limits);
@@ -101,6 +103,14 @@ private:
     // and callers put `Search` on the stack.
     std::vector<int> contHist_;
 
+    // Second-order continuation history, keyed by the move *two* plies back
+    // rather than the immediate predecessor. The ordering signal from a cutoff
+    // is evidence about a short sequence of moves, not just one pair, so this
+    // adds the grandparent move's context to the quiet-move score. Same shape
+    // and cap as contHist_; the two contributions stay well below the killer
+    // band.
+    std::vector<int> contHist2_;
+
     static size_t contIndex(int prevPiece, int prevTo, int piece, int to) {
         return ((size_t)prevPiece * 64 + (size_t)bitIndexOf(prevTo)) * (PIECE_NB * 64) +
                (size_t)piece * 64 + (size_t)bitIndexOf(to);
@@ -111,6 +121,10 @@ private:
     // because at the child's position the piece has already left its origin.
     Piece prevPiece_ = NO_PIECE;
     int prevTo_ = SQ_NONE;
+    // The same, for the move two plies back, used by the second-order
+    // continuation history.
+    Piece prev2Piece_ = NO_PIECE;
+    int prev2To_ = SQ_NONE;
 
     // Per-ply ranked (score, move) lists, reused across nodes. Each ply owns
     // one list so a node's ranking survives the recursive child calls that run

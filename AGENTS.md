@@ -986,3 +986,22 @@ an idle machine, mean 2118 ms baseline vs 2092 ms (-1.2%; 5 of 6 pairs faster,
 nps ~1.21M -> ~1.23M). That is small, so treat it as a cheap removal of work on
 the hottest capture path, not a headline gain. No A/B match was run: the tree is
 identical, so a fixed-depth match can only score 0.500.
+
+## 2026-12-05: second-order continuation history in move ordering (kept)
+
+`rankMoves` already added a 1-ply continuation-history term
+(`contHist_[prevPiece][prevTo][piece][to]`) to a quiet move's score, so a cutoff
+was remembered for the *pair* of moves. It now also adds a second table keyed by
+the move **two** plies back (`contHist2_[prev2Piece][prev2To][piece][to]`); the
+grandparent move is carried on the `prev2Piece_`/`prev2To_` members alongside
+`prevPiece_`/`prevTo_`, shifted down one level before every child call and
+restored after `undoMove`, and both tables are bumped by `depth * depth` on a
+quiet cutoff and reduced by the same on a fail-low (capped at `HISTORY_MAX`).
+The three capped terms (history + 1-ply + 2-ply = at most 3 * 16384) still sit
+well below the killer band, so ordering priority is unchanged.
+
+Measured: depth-9 bench fell **359,742 -> 339,332 nodes** (-5.7%) at the same
+depth. A 60-game depth-5 A/B (`tools/selfplay.py --games 60 --depth 5
+--parallel 4`) against the pre-change binary scored **0.608 (24 W, 25 D, 11 L,
+~+76 Elo, +/- 90 at 95%)**, above the 0.55 keep threshold. Keep it; the 1-ply
+version was worth +83, so this is a similar-magnitude ordering gain on top.

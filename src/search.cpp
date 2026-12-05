@@ -122,6 +122,10 @@ void Search::rankMoves(const std::vector<Move>& moves, const Move& ttMove, int p
                 // below the killer band above.
                 if (prevPiece_ != NO_PIECE)
                     r += contHist_[contIndex(prevPiece_, prevTo_, pc, m.to)];
+                // And the evidence from the move two plies back, when there is
+                // one. Three capped terms still stay below the killer band.
+                if (prev2Piece_ != NO_PIECE)
+                    r += contHist2_[contIndex(prev2Piece_, prev2To_, pc, m.to)];
             }
         }
         ranked[i] = {r, m};
@@ -306,11 +310,17 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
             // countermove of the move that led to this node.
             const Piece savedPrevPiece = prevPiece_;
             const int savedPrevTo = prevTo_;
+            const Piece savedPrev2Piece = prev2Piece_;
+            const int savedPrev2To = prev2To_;
             prevPiece_ = NO_PIECE;
             prevTo_ = SQ_NONE;
+            prev2Piece_ = NO_PIECE;
+            prev2To_ = SQ_NONE;
             int score = -search(depth - 1 - R, -beta, -beta + 1, ply + 1, false);
             prevPiece_ = savedPrevPiece;
             prevTo_ = savedPrevTo;
+            prev2Piece_ = savedPrev2Piece;
+            prev2To_ = savedPrev2To;
             pos_.undoNullMove();
             if (stopped_) return alpha;
             if (score >= beta) return beta;
@@ -386,6 +396,10 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
         // its countermove is ordered early there; restore afterwards.
         const Piece savedPrevPiece = prevPiece_;
         const int savedPrevTo = prevTo_;
+        const Piece savedPrev2Piece = prev2Piece_;
+        const int savedPrev2To = prev2To_;
+        prev2Piece_ = prevPiece_;
+        prev2To_ = prevTo_;
         prevPiece_ = pos_.pieceOn(m.to);
         prevTo_ = m.to;
 
@@ -422,6 +436,8 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
         pos_.undoMove(m);
         prevPiece_ = savedPrevPiece;
         prevTo_ = savedPrevTo;
+        prev2Piece_ = savedPrev2Piece;
+        prev2To_ = savedPrev2To;
         ++moveCount;
 
         if (stopped_) return alpha;
@@ -449,6 +465,11 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
                     ch += depth * depth;
                     if (ch > HISTORY_MAX) ch = HISTORY_MAX;
                 }
+                if (prev2Piece_ != NO_PIECE) {
+                    int& ch2 = contHist2_[contIndex(prev2Piece_, prev2To_, pc, m.to)];
+                    ch2 += depth * depth;
+                    if (ch2 > HISTORY_MAX) ch2 = HISTORY_MAX;
+                }
             }
             break;
         }
@@ -465,6 +486,11 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
                 int& ch = contHist_[contIndex(prevPiece_, prevTo_, pc, m.to)];
                 ch -= depth * depth;
                 if (ch < -HISTORY_MAX) ch = -HISTORY_MAX;
+            }
+            if (prev2Piece_ != NO_PIECE) {
+                int& ch2 = contHist2_[contIndex(prev2Piece_, prev2To_, pc, m.to)];
+                ch2 -= depth * depth;
+                if (ch2 < -HISTORY_MAX) ch2 = -HISTORY_MAX;
             }
         }
         if (score > alpha) alpha = score;
@@ -499,9 +525,12 @@ Move Search::think(const SearchLimits& limits) {
     std::fill(evalStack_, evalStack_ + MAX_PLY, -INF);
     for (auto& row : history_) for (int& v : row) v = 0;
     std::fill(contHist_.begin(), contHist_.end(), 0);
+    std::fill(contHist2_.begin(), contHist2_.end(), 0);
     for (auto& row : counterMove_) for (Move& mv : row) mv = MOVE_NONE;
     prevPiece_ = NO_PIECE;
     prevTo_ = SQ_NONE;
+    prev2Piece_ = NO_PIECE;
+    prev2To_ = SQ_NONE;
 
     // Time management: budget a slice of the remaining clock.
     hardDeadlineMs_ = 0;
