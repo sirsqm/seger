@@ -331,7 +331,7 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
     // Past the cheap cutoffs, if there is still no table move to order by, run
     // a shallower search to find one and leave it in the table, so the real
     // search does not start from board order.
-    if (ttMove.isNone() && depth >= 6) {
+    if (ttMove.isNone() && depth >= 4) {
         search(depth - 2, alpha, beta, ply, canNull);
         if (stopped_) return alpha;
         if (ttEnabled_) {

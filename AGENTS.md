@@ -1005,3 +1005,21 @@ depth. A 60-game depth-5 A/B (`tools/selfplay.py --games 60 --depth 5
 --parallel 4`) against the pre-change binary scored **0.608 (24 W, 25 D, 11 L,
 ~+76 Elo, +/- 90 at 95%)**, above the 0.55 keep threshold. Keep it; the 1-ply
 version was worth +83, so this is a similar-magnitude ordering gain on top.
+
+## 2026-12-06: internal iterative deepening from depth 4 (kept)
+
+When a node had no transposition-table move to order by, `search()` ran a
+reduced search to find one only from `depth >= 6`. Lowering that threshold to
+`depth >= 4` starts the shallow ordering search two plies earlier, so mid-depth
+nodes without a TT hit no longer begin from board order and the first move they
+try is far more likely to be the best one. The reduced search is only two plies
+shallower (`depth - 2`), so it is cheap, and it leaves the discovered move in
+the TT for the real search to pick up.
+
+Measured: depth-9 bench moved **339,332 -> 353,145 nodes** (+4.1%) at essentially
+the same wall clock (550 vs 556 ms), i.e. the tree is reshuffled for better
+ordering rather than enlarged in time. A 60-game depth-5 A/B against the
+pre-change binary (`tools/selfplay.py --games 60 --depth 5 --parallel 4`)
+scored **0.567 (22 W, 24 D, 14 L, about +47 Elo, +/- 89 at 95%)**, above the
+0.55 keep threshold. The neighbouring threshold of 5 was inert at depth 5
+(0.500, identical game results), so 4 is the setting that matters.
