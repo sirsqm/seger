@@ -1023,3 +1023,28 @@ pre-change binary (`tools/selfplay.py --games 60 --depth 5 --parallel 4`)
 scored **0.567 (22 W, 24 D, 14 L, about +47 Elo, +/- 89 at 95%)**, above the
 0.55 keep threshold. The neighbouring threshold of 5 was inert at depth 5
 (0.500, identical game results), so 4 is the setting that matters.
+
+## 2026-12-07: null-move reduction base 2 -> 3 (kept, speed)
+
+Null-move pruning searched the reduced subtree at `depth - 1 - R` with
+`R = 2 + depth/4 + (improving ? 0 : 1)`. A null move concedes a whole tempo,
+which is worth more than one ply, and the cutoff is verified by a reduced
+search rather than trusted blindly, so the base reduction is now 3. This is the
+setting used by current engines (they run R = 3-4 at the base) and it simply
+trims the tree at every depth.
+
+Measured: depth-9 bench **353,145 -> 327,027 nodes (-7.4%)**, wall clock
+602 -> 543 ms. `make test` unchanged (same best moves in the search tests).
+Strength was checked rather than assumed, because a pure node cut at fixed
+depth should not change fixed-depth play: 60-game depth-5 A/B scored 0.500
+(26 W, 8 D, 26 L), a 400-game depth-5 A/B scored **0.500 (175 W, 50 D, 175 L,
++/- 34 Elo at 95%)**, and a 60-game match at `--movetime 0.05` scored 0.483
+(within the +/- 88 noise band). So the change is Elo-neutral at a fixed depth
+and saves ~10% of the work, which is depth bought back at a fixed time control.
+
+Two other candidates were tried and rejected on the bench signature:
+razoring at `depth <= 3` (362,203 nodes, no gain) and demoting SEE-negative
+captures below the quiet band in move ordering (447,334 nodes, +27%: those
+captures are cheap fail-highs here, so ordering must keep them in the capture
+band). A depth-preferred TT replacement policy was catastrophic (2.0M nodes)
+and was dropped.
