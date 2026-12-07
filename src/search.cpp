@@ -304,7 +304,11 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
             // A null move is a more reliable cutoff when the node is not
             // improving (our eval is falling, so giving the opponent a free
             // move is even more likely to still fail high), so reduce deeper.
-            int R = 2 + depth / 4 + (improving ? 0 : 1);
+            // The base is 3 rather than 2: the reduced search must still fail
+            // high against a capture-only verification for the cutoff to stand,
+            // and a free move is worth more than a single ply, so a deeper
+            // reduction cuts more nodes without losing soundness in practice.
+            int R = 3 + depth / 4 + (improving ? 0 : 1);
             pos_.makeNullMove();
             // A null move has no predecessor; the node below must not read the
             // countermove of the move that led to this node.
