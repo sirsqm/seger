@@ -1066,6 +1066,9 @@ depth bought back at a fixed time control. A gentler scale of the same idea
 what makes it bite.
 
 Tried and rejected in the same run: capture history as an MVV-LVA tie-break
-(`capHist_[attacker][to][victim]`, cap 512, bonus/malus on capture cutoffs).
-It was a near no-op on the bench (327,027 -> 327,148 nodes) and scored 0.483
-over 60 depth-5 games, so it was dropped.
+(`capHist_[attacker][to][victim]`, bonus/malus on capture cutoffs). At cap 512
+it was a near no-op on the bench (327,027 -> 327,148 nodes) and scored 0.483
+over 60 depth-5 games. Re-tried on top of the null-move change with a cap of
+3000 so it can reorder the attackers within a victim class (322,396 vs 320,045
+nodes) and it scored 0.483 again, so the engine's MVV-LVA ordering is left
+alone. Two independent 0.483 results are the same sample, not a new signal.
