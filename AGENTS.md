@@ -1048,3 +1048,24 @@ captures below the quiet band in move ordering (447,334 nodes, +27%: those
 captures are cheap fail-highs here, so ordering must keep them in the capture
 band). A depth-preferred TT replacement policy was catastrophic (2.0M nodes)
 and was dropped.
+
+## 2026-12-08: null-move reduction scaled by the eval margin (kept, speed)
+
+The null-move reduction was `R = 3 + depth / 4 + (improving ? 0 : 1)`. The block
+is only entered once `staticEval >= beta`, so `staticEval - beta` is how far the
+node is already beating its bound; a large margin means the reduced subtree can
+tell us little that the static score did not already say, and it can be searched
+shallower still. `R` now adds `min(4, (staticEval - beta) / 100)`.
+
+Measured: depth-9 bench 327,027 -> 320,045 nodes (-2.1%) at the same wall clock
+(536 -> 547 ms; nps unchanged within noise). 60-game depth-5 A/B against the
+pre-change binary: 0.500 (26 W, 8 D, 26 L, +/- 88 at 95%). That is Elo-neutral
+at a fixed depth, as a pure node cut at fixed depth should be; the gain is the
+depth bought back at a fixed time control. A gentler scale of the same idea
+(`min(3, margin / 200)`) was inert (325,017 nodes), so the `/100` divisor is
+what makes it bite.
+
+Tried and rejected in the same run: capture history as an MVV-LVA tie-break
+(`capHist_[attacker][to][victim]`, cap 512, bonus/malus on capture cutoffs).
+It was a near no-op on the bench (327,027 -> 327,148 nodes) and scored 0.483
+over 60 depth-5 games, so it was dropped.

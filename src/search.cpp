@@ -308,7 +308,13 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
             // high against a capture-only verification for the cutoff to stand,
             // and a free move is worth more than a single ply, so a deeper
             // reduction cuts more nodes without losing soundness in practice.
+            // The reduction also grows with how far above beta the static eval
+            // already is: the bigger that margin, the less the reduced subtree
+            // can tell us that the static score did not already say, so it can
+            // be searched shallower still.
             int R = 3 + depth / 4 + (improving ? 0 : 1);
+            const int margin = eval - beta;
+            R += std::min(4, margin / 100);
             pos_.makeNullMove();
             // A null move has no predecessor; the node below must not read the
             // countermove of the move that led to this node.
