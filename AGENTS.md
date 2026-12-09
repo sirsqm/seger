@@ -1072,3 +1072,28 @@ over 60 depth-5 games. Re-tried on top of the null-move change with a cap of
 3000 so it can reorder the attackers within a victim class (322,396 vs 320,045
 nodes) and it scored 0.483 again, so the engine's MVV-LVA ordering is left
 alone. Two independent 0.483 results are the same sample, not a new signal.
+
+## 2026-12-09: hardware POPCNT in the default build (kept, speed)
+
+The eval and move generation are popcount-heavy: bitboard attack sets, mobility,
+pawn structure and SEE all call `__builtin_popcountll` many times per node. On
+the default `-O3` (no `-march`) target GCC has no POPCNT instruction available,
+so every one of those calls becomes a libgcc software routine. The Makefile now
+adds `-mpopcnt` by default, gated by a `POPCNT ?= 1` toggle (`POPCNT=0` opts out
+for pre-2008 x86-64 targets) in the same style as `NATIVE`/`LTO`.
+
+Measured on the depth-12 `bench`: the node count is **bit-identical**
+(1,814,434 with and without the flag, and 320,045 on the preflight bench), so
+the search is provably unchanged; only the instruction used for popcount
+differs. Wall time falls 1,577-1,592 ms -> 1,511-1,518 ms (nps 1.14M -> 1.20M,
+~4-5% faster). Being a pure codegen change there is no strength delta, hence no
+A/B match was run: an identical node count at every position cannot score
+anything but 0.500.
+
+Tried and rejected in the same run (all discarded, nothing pushed):
+connected passed pawns (0.433 over 60 depth-5 games), a "loose piece attacked by
+an enemy rook/queen" term (0.375), and tightening late-move pruning -- both the
+aggressive `(improving?4:6)+3*depth` (0.300) and the mild `(improving?6:8)+3*depth`
+(0.300, -7.6% nodes) -- which shows the current LMP is load-bearing for tactics
+at depth 5, not slack to trim. A same-binary control match scored exactly 0.500,
+confirming the harness is unbiased and those results are real, not noise.

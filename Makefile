@@ -13,6 +13,17 @@ NATIVE   ?= 0
 ifeq ($(NATIVE),1)
   ARCHFLAGS := -march=native
 endif
+# Hardware POPCNT. The eval and move generation are popcount-heavy (bitboard
+# attack sets, mobility, pawn structure, SEE), and without the flag GCC calls
+# the libgcc software popcount once per bitboard instead of emitting the single
+# POPCNT instruction. The flag does not change any arithmetic, so the search is
+# bit-identical (bench node counts are unchanged) and it is a pure speed win.
+# POPCNT is part of the x86-64-v2 baseline (2008+); POPCNT=0 opts out for
+# pre-2008 x86-64 targets.
+POPCNT ?= 1
+ifeq ($(POPCNT),1)
+  POPCNTFLAGS := -mpopcnt
+endif
 # Link-time optimisation. The hottest cross-translation-unit calls in the
 # search (evaluate, Position::isInCheck, hasInsufficientMaterial,
 # doMoveIfLegal) are small wrappers around bitboard tests; without LTO every
@@ -23,7 +34,7 @@ LTO ?= 1
 ifeq ($(LTO),1)
   LTOFLAGS := -flto
 endif
-CXXFLAGS ?= -std=c++17 -O3 $(ARCHFLAGS) $(LTOFLAGS) -Wall -Wextra -Wpedantic
+CXXFLAGS ?= -std=c++17 -O3 $(ARCHFLAGS) $(POPCNTFLAGS) $(LTOFLAGS) -Wall -Wextra -Wpedantic
 LDFLAGS  ?=
 LDLIBS   ?= -pthread
 # Emit .d files so a changed header forces a rebuild of every user.
