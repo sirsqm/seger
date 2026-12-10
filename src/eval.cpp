@@ -183,6 +183,13 @@ constexpr int OUTPOST_EG = 12;
 constexpr int ROOK7_MG = 25;
 constexpr int ROOK7_EG = 15;
 
+// Rook behind a friendly passed pawn. From behind, the rook protects the
+// pawn's advance and attacks the square it is heading for, which is the
+// standard way to escort a passer home; it matters most once the board is
+// empty, so the endgame value is the larger of the two.
+constexpr int ROOK_BEHIND_PASSER_MG = 18;
+constexpr int ROOK_BEHIND_PASSER_EG = 32;
+
 // Mobility, in centipawns per reachable square, by piece type. Knights and
 // bishops have few moves and every one matters; a queen has many, so counting
 // each of them at the same rate as a knight's would swamp the score.
@@ -397,8 +404,16 @@ int evaluate(const Position& pos) {
             eg += sign * (EG_VALUE[PAWN] + PAWN_EG_TABLE[idx]);
             if (!(enemyPawns & M.passed[c][sq])) {
                 const int r = relativeRank(c, sq);
-                mg += sign * PASSED_MG[r];
-                eg += sign * PASSED_EG[r];
+                int pmg = PASSED_MG[r], peg = PASSED_EG[r];
+                // A passer with a piece (either colour) sitting on its stop
+                // square cannot advance at all; it still cramps the enemy, but
+                // it is worth far less than one with a clear path. This also
+                // catches the rear pawn of a doubled pair, which the passed
+                // test cannot see (its own pawn blocks it, not an enemy one).
+                const int stop = (c == WHITE) ? sq + 16 : sq - 16;
+                if (pos.pieceOn(stop) != NO_PIECE) { pmg /= 2; peg /= 2; }
+                mg += sign * pmg;
+                eg += sign * peg;
                 passed[c] |= bitOf(sq);
             }
         }
@@ -571,6 +586,17 @@ int evaluate(const Position& pos) {
                 if ((ek != SQ_NONE && relativeRank(~c, ek) == 7) || (enemyPawns & rank7)) {
                     mg += sign * ROOK7_MG;
                     eg += sign * ROOK7_EG;
+                }
+            }
+            // Rook behind one of our own passed pawns, on the same file: the
+            // classic escort, worth the bonus once, however many passers the
+            // file holds (a doubled pair shares one rook).
+            for (uint64_t pb = passed[c] & M.fileMask[fileOf(sq)]; pb; pb &= pb - 1) {
+                const int psq = squareOfBitIndex(__builtin_ctzll(pb));
+                if (relativeRank(c, sq) < relativeRank(c, psq)) {
+                    mg += sign * ROOK_BEHIND_PASSER_MG;
+                    eg += sign * ROOK_BEHIND_PASSER_EG;
+                    break;
                 }
             }
         }

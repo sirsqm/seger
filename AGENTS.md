@@ -1097,3 +1097,31 @@ aggressive `(improving?4:6)+3*depth` (0.300) and the mild `(improving?6:8)+3*dep
 (0.300, -7.6% nodes) -- which shows the current LMP is load-bearing for tactics
 at depth 5, not slack to trim. A same-binary control match scored exactly 0.500,
 confirming the harness is unbiased and those results are real, not noise.
+
+## 2026-12-10: passed-pawn handling -- blocked passers and rook escort (kept)
+
+Two related, cheap refinements to how passed pawns are scored, both using data
+`evaluate()` already has (`passed[]` is built in the pawn loop before the rook
+loop runs):
+
+1. **Blocked passers are halved.** The passed test only looks for enemy *pawns*
+   on the span ahead, so a pawn with a piece parked on its stop square was still
+   scored as a free runner. Such a pawn cannot advance at all, so its
+   `PASSED_MG/EG` bonus is now halved when the square directly in front of it is
+   occupied by any piece. This also catches the rear pawn of a doubled pair,
+   whose blocker is its own pawn and which the enemy-pawn test cannot see.
+2. **Rook behind a friendly passer.** A rook on the same file as one of our
+   passed pawns and behind it (lower relative rank) now scores
+   `ROOK_BEHIND_PASSER_MG/EG = 18/32`, once per rook regardless of how many
+   passers share the file. This is the standard escort: the rook protects the
+   advance and attacks the promotion square. The endgame value is larger because
+   that is where the term pays.
+
+Files touched: `src/eval.cpp` (constants + two small blocks). `make test` and
+`python3 tools/preflight.py` both PASS.
+
+Measured: depth-9 bench moved 320,045 -> 356,583 nodes (+11.4%) at roughly the
+same wall clock -- the tree is reshuffled by the new scores, not enlarged in
+time. A 60-game depth-5 A/B (`tools/preflight.py --selfplay --games 60
+--depth 5 --parallel 4` against the pre-change binary) scored **0.550 (25 W,
+16 D, 19 L, ~+35 Elo, +/- 88 at 95%)**, at the keep threshold, so it is kept.
