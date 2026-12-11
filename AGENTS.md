@@ -161,6 +161,20 @@ re-introduce them without a fresh match that beats the baseline:
 
 ## Wins (measured)
 
+- **Connected passed pawns.** `evaluate` scored each passer on its own but
+  nothing for the classic case of two passers on adjacent files that defend each
+  other. A per-pawn check over the already-built `passed[c]` bitboard now adds
+  `CONNECTED_PASSER_MG/EG` (12/24) when a same-colour passer stands on an
+  adjacent file within one relative rank (so the two can actually support each
+  other's push). Scored per pawn, so a connected pair earns the bonus twice, and
+  weighted toward the endgame where the passers are decisive. Colour-symmetric
+  by construction (`relativeRank` plus the `c == us` sign), so the eval symmetry
+  test stays green. Pure static-score change, so the depth-9 bench moves only
+  with the ordering (**356,583 -> 356,530 nodes**; nps unchanged) and every
+  unit, perft, search, UCI and eval test passes. Strength: **0.583 over 60 games
+  at depth 5** (A 29 W, 12 D, 19 L; about +58 Elo, +/- 89 at 95%) against the
+  pre-change binary, above the 0.55 keep threshold.
+
 - **"Improving" heuristic: tighter pruning margins while the eval is rising.**
   `search()` records each node's static eval in `evalStack_[MAX_PLY]`; a node is
   "improving" when its eval is higher than the one two plies back (same side to

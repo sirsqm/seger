@@ -190,6 +190,15 @@ constexpr int ROOK7_EG = 15;
 constexpr int ROOK_BEHIND_PASSER_MG = 18;
 constexpr int ROOK_BEHIND_PASSER_EG = 32;
 
+// Connected passed pawns. Two passers on adjacent files that are close enough
+// in rank to defend each other are far stronger than the same two pawns on
+// unrelated files: each covers the other's push and together they stretch the
+// enemy king and pieces across two files at once. Scored per pawn (a connected
+// pair earns the bonus twice) and mostly in the endgame, where the passers are
+// the decisive asset.
+constexpr int CONNECTED_PASSER_MG = 12;
+constexpr int CONNECTED_PASSER_EG = 24;
+
 // Mobility, in centipawns per reachable square, by piece type. Knights and
 // bishops have few moves and every one matters; a queen has many, so counting
 // each of them at the same rate as a knight's would swamp the score.
@@ -697,6 +706,31 @@ int evaluate(const Position& pos) {
                 const int escort = 4 * r * (7 - chebyshev(ownK, pushSq));  // own king close is good
                 const int block = 2 * r * (7 - chebyshev(oppK, pushSq));   // enemy king close is bad
                 eg += sign * (escort - block) / 8;
+            }
+        }
+    }
+
+    // --- Connected passed pawns ---------------------------------------------
+    // `passed[c]` was built above, so each test is a couple of bitboard ANDs
+    // and a short rank scan. Two passers are "connected" when they sit on
+    // adjacent files and within one relative rank of each other, i.e. close
+    // enough that each can defend the other's advance.
+    for (Color c : {us, them}) {
+        if (!passed[c]) continue;
+        const int sign = (c == us) ? 1 : -1;
+        for (uint64_t bb = passed[c]; bb; bb &= bb - 1) {
+            const int sq = squareOfBitIndex(__builtin_ctzll(bb));
+            const int f = fileOf(sq);
+            const int r = relativeRank(c, sq);
+            const uint64_t neighbours = passed[c] & M.adjacent[f] & ~M.fileMask[f];
+            bool connected = false;
+            for (uint64_t nb = neighbours; nb; nb &= nb - 1) {
+                const int dr = relativeRank(c, squareOfBitIndex(__builtin_ctzll(nb))) - r;
+                if (dr >= -1 && dr <= 1) { connected = true; break; }
+            }
+            if (connected) {
+                mg += sign * CONNECTED_PASSER_MG;
+                eg += sign * CONNECTED_PASSER_EG;
             }
         }
     }
