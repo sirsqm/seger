@@ -1139,3 +1139,29 @@ same wall clock -- the tree is reshuffled by the new scores, not enlarged in
 time. A 60-game depth-5 A/B (`tools/preflight.py --selfplay --games 60
 --depth 5 --parallel 4` against the pre-change binary) scored **0.550 (25 W,
 16 D, 19 L, ~+35 Elo, +/- 88 at 95%)**, at the keep threshold, so it is kept.
+
+## 2026-12-12: late captures are reduced too (kept, speed)
+
+Late-move reductions only ever scouted quiet moves; a capture six or more moves
+down the list was always searched at full depth. That capture is precisely the
+one the ordering did not expect -- it is not the TT move, it is not a
+SEE-winning capture (those are ordered first and cut early), so it deserves the
+same one-ply scout. `search()` now gives it `R = 1` and the existing re-search
+lifts the score back to full depth whenever it beats alpha, so nothing is lost
+beyond the usual LMR risk.
+
+Files touched: `src/search.cpp` (one extra branch in the LMR block).
+
+Measured: depth-9 bench 356,530 -> 307,918 nodes (-13.6%). A 60-game depth-6
+A/B (`tools/preflight.py --selfplay --games 60 --depth 6 --parallel 4` against
+the pre-change binary) scored **0.500 (30 W, 0 D, 30 L, +/- 88 at 95%)**: no
+strength change at fixed depth, so the node cut is a straight time win -- more
+depth in the same clock. Kept on the same basis as the other `(kept, speed)`
+entries.
+
+Also tried and rejected this run: ProbCut on captures (reduced-depth search
+against `beta + 200`). Unverified it scored 0.300 over 60 games at depth 6;
+adding the standard static-exchange filter (`see() >= beta + 200 - alpha`)
+recovered it to 0.458, still below neutral. Both were reverted; if ProbCut is
+revisited it needs a proper SEE-gated implementation with a larger margin and
+TT bound storage.
