@@ -159,7 +159,7 @@ int Search::quiescence(int alpha, int beta, int ply) {
     Move ttMove = MOVE_NONE;
     if (ttEnabled_) {
         if (const TTEntry* e = tt_.probe(pos_.key())) {
-            if (e->hasMove) ttMove = e->move;
+            if (!e->move.isNone()) ttMove = e->move;
             int s = scoreFromTT(e->score, ply);
             if (e->bound == BOUND_EXACT ||
                 (e->bound == BOUND_LOWER && s >= beta) ||
@@ -264,7 +264,7 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
     Move ttMove = MOVE_NONE;
     if (ttEnabled_) {
         if (const TTEntry* e = tt_.probe(pos_.key())) {
-            if (e->hasMove) ttMove = e->move;
+            if (!e->move.isNone()) ttMove = e->move;
             if (e->depth >= depth) {
                 int s = scoreFromTT(e->score, ply);
                 if (e->bound == BOUND_EXACT ||
@@ -346,7 +346,7 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
         if (stopped_) return alpha;
         if (ttEnabled_) {
             if (const TTEntry* e = tt_.probe(pos_.key()))
-                if (e->hasMove) ttMove = e->move;
+                if (!e->move.isNone()) ttMove = e->move;
         }
     }
 
@@ -534,6 +534,7 @@ Move Search::think(const SearchLimits& limits) {
     stopRequested_.store(false);
     nodes_ = 0;
     nodeLimit_ = limits.nodes;
+    if (ttEnabled_) tt_.newSearch();
 
     for (auto& mv : moveScratch_) mv.reserve(64);
     for (auto& rk : rankedScratch_) rk.reserve(64);
@@ -604,7 +605,7 @@ Move Search::think(const SearchLimits& limits) {
         const Move ttRootMove = [&]() -> Move {
             uint64_t k = pos_.key();
             const TTEntry* e = ttEnabled_ ? tt_.probe(k) : nullptr;
-            return (e && e->hasMove) ? e->move : MOVE_NONE;
+            return (e && !e->move.isNone()) ? e->move : MOVE_NONE;
         }();
         // The root is visited once per iteration, not once per node, so an
         // eager full sort here is cheap and keeps the root move order stable.
@@ -678,7 +679,7 @@ Move Search::think(const SearchLimits& limits) {
             int seenN = 0;
             for (int i = 1; i < depth && i < MAX_PLY; ++i) {
                 const TTEntry* e = ttEnabled_ ? tt_.probe(pos_.key()) : nullptr;
-                if (!e || !e->hasMove) break;
+                if (!e || e->move.isNone()) break;
                 Move pm = e->move;
                 bool dup = false;
                 for (int j = 0; j < seenN; ++j) if (seen[j] == pos_.key()) dup = true;

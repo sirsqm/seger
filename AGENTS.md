@@ -1165,3 +1165,34 @@ adding the standard static-exchange filter (`see() >= beta + 200 - alpha`)
 recovered it to 0.458, still below neutral. Both were reverted; if ProbCut is
 revisited it needs a proper SEE-gated implementation with a larger margin and
 TT bound storage.
+
+## 2026-12-13: two-way TT buckets with generation aging (kept)
+
+The table was a single-slot array: every store hashed to one entry and
+overwrote it unconditionally unless the key matched. Because quiescence stores
+at depth 0 for every capture node, a shallow store landing on a deep entry's
+slot destroyed the deep entry the next iteration wanted for its cutoff and move
+ordering.
+
+`TranspositionTable` now addresses 2-entry buckets (`(key & mask_) * 2`), so a
+colliding position has somewhere to go instead of evicting the incumbent. On a
+collision `store()` prefers an empty slot, then a slot written by an earlier
+search (`gen`, bumped by `newSearch()` from `Search::think()`), and only then
+the shallower of the two -- and it declines to evict an entry searched more
+than three plies deeper. `TTEntry` stays 32 bytes (the `hasMove` byte is gone;
+`move.isNone()` says the same thing), so two entries fill exactly one 64-byte
+cache line and a probe still costs one line; a `static_assert` pins the size.
+
+Files touched: `src/tt.h`, `src/tt.cpp`, `src/search.cpp` (probe sites now test
+`move.isNone()` instead of `hasMove`, plus one `tt_.newSearch()` in `think()`).
+
+Measured: depth-9 bench 307,918 -> 313,020 nodes (a reshuffled tree from the
+different bucket indexing, not a real cost) and 596k -> 614k nps. A 60-game
+depth-6 A/B against the pre-change binary scored **0.558 (30 W, 7 D, 23 L,
+about +41 Elo, +/- 89 at 95%)**, above the 0.55 keep threshold; the same match
+at depth 5 is 0.533, i.e. the gain only shows once the tree is big enough for
+collisions to matter, which is the expected shape for a replacement-policy
+change. All unit, perft, search, UCI and eval tests pass.
+
+Note for future runs: `tools/selfplay.py` needs `python-chess` (`pip install
+chess`); it is not in the container image.
