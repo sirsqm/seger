@@ -199,6 +199,14 @@ constexpr int ROOK_BEHIND_PASSER_EG = 32;
 constexpr int CONNECTED_PASSER_MG = 12;
 constexpr int CONNECTED_PASSER_EG = 24;
 
+// Backward pawn. A pawn whose neighbours on both adjacent files are all ahead
+// of it cannot be defended by a pawn any more, and if the square in front of it
+// is covered by an enemy pawn it can never advance safely either: it is a fixed
+// target on a half-open file for the rest of the game. Isolated pawns are
+// already penalised separately and are not scored here.
+constexpr int BACKWARD_MG = 10;
+constexpr int BACKWARD_EG = 16;
+
 // Mobility, in centipawns per reachable square, by piece type. Knights and
 // bishops have few moves and every one matters; a queen has many, so counting
 // each of them at the same rate as a knight's would swamp the score.
@@ -731,6 +739,42 @@ int evaluate(const Position& pos) {
             if (connected) {
                 mg += sign * CONNECTED_PASSER_MG;
                 eg += sign * CONNECTED_PASSER_EG;
+            }
+        }
+    }
+
+    // --- Pawn structure: backward pawns -------------------------------------
+    // `neighbours` is the same-colour pawns on the two adjacent files. If every
+    // one of them is ahead of this pawn, no pawn can step up to defend it. A
+    // pass in front means an enemy pawn controls the only square it could
+    // advance to, so the weakness is permanent. `M.passed` (built above) is the
+    // passed test: an enemy pawn on an adjacent file ahead means it is not a
+    // passer and the backward penalty applies.
+    for (Color c : {us, them}) {
+        const int sign = (c == us) ? 1 : -1;
+        const uint64_t own = pos.colorBB(c) & pos.pieceBB(PAWN);
+        if (!own) continue;
+        const uint64_t enemyPawns = (c == us) ? theirPawns : ourPawns;
+        const uint64_t enemyPawnAtt = pawnAtt[~c];
+        for (uint64_t bb = own; bb; bb &= bb - 1) {
+            const int sq = squareOfBitIndex(__builtin_ctzll(bb));
+            const int r = relativeRank(c, sq);
+            const uint64_t neighbours =
+                own & M.adjacent[fileOf(sq)] & ~M.fileMask[fileOf(sq)];
+            if (!neighbours) continue;  // isolated, already scored above
+            bool supportable = false;
+            for (uint64_t nb = neighbours; nb; nb &= nb - 1) {
+                if (relativeRank(c, squareOfBitIndex(__builtin_ctzll(nb))) < r) {
+                    supportable = true;
+                    break;
+                }
+            }
+            if (supportable) continue;
+            if (!(enemyPawns & M.passed[c][sq])) continue;  // passer, not backward
+            const int stop = (c == WHITE) ? sq + 16 : sq - 16;
+            if (enemyPawnAtt & bitOf(stop)) {
+                mg -= sign * BACKWARD_MG;
+                eg -= sign * BACKWARD_EG;
             }
         }
     }

@@ -161,6 +161,19 @@ re-introduce them without a fresh match that beats the baseline:
 
 ## Wins (measured)
 
+- **Backward pawns.** The pawn-structure terms punished doubled and isolated
+  pawns and rewarded connected ones, but said nothing about the classic
+  backward pawn: one whose same-colour neighbours on both adjacent files are
+  all ahead of it (so no pawn can step up to defend it) and whose stop square
+  is covered by an enemy pawn (so it can never advance safely). `evaluate` now
+  walks each side's pawns and subtracts `BACKWARD_MG/EG` (10/16) for each such
+  pawn, skipping isolated pawns (already penalised) and passers (already
+  rewarded). Colour-symmetric by construction (`relativeRank` plus the `c == us`
+  sign), so the eval symmetry test stays green. Pure static-score change: the
+  depth-9 bench moves from **313,020 to 342,471 nodes** (the tree is reshuffled,
+  not shrunk) while `make test` stays green. A/B result recorded in the commit
+  that follows this one.
+
 - **Connected passed pawns.** `evaluate` scored each passer on its own but
   nothing for the classic case of two passers on adjacent files that defend each
   other. A per-pawn check over the already-built `passed[c]` bitboard now adds
