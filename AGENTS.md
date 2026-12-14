@@ -161,19 +161,6 @@ re-introduce them without a fresh match that beats the baseline:
 
 ## Wins (measured)
 
-- **Backward pawns.** The pawn-structure terms punished doubled and isolated
-  pawns and rewarded connected ones, but said nothing about the classic
-  backward pawn: one whose same-colour neighbours on both adjacent files are
-  all ahead of it (so no pawn can step up to defend it) and whose stop square
-  is covered by an enemy pawn (so it can never advance safely). `evaluate` now
-  walks each side's pawns and subtracts `BACKWARD_MG/EG` (10/16) for each such
-  pawn, skipping isolated pawns (already penalised) and passers (already
-  rewarded). Colour-symmetric by construction (`relativeRank` plus the `c == us`
-  sign), so the eval symmetry test stays green. Pure static-score change: the
-  depth-9 bench moves from **313,020 to 342,471 nodes** (the tree is reshuffled,
-  not shrunk) while `make test` stays green. A/B result recorded in the commit
-  that follows this one.
-
 - **Connected passed pawns.** `evaluate` scored each passer on its own but
   nothing for the classic case of two passers on adjacent files that defend each
   other. A per-pawn check over the already-built `passed[c]` bitboard now adds
@@ -1209,3 +1196,14 @@ change. All unit, perft, search, UCI and eval tests pass.
 
 Note for future runs: `tools/selfplay.py` needs `python-chess` (`pip install
 chess`); it is not in the container image.
+
+## 2026-12-14: backward pawns (tried and rejected)
+
+Added a 10/16 cp penalty for a pawn whose same-colour neighbours on both
+adjacent files are all ahead of it and whose stop square is covered by an enemy
+pawn, skipping isolated pawns and passers. The term was colour-symmetric and
+`make test` stayed green, but a 60-game depth-5 A/B against the pre-change
+binary scored **0.433 (16 W, 20 D, 24 L, about -47 Elo, +/- 89 at 95%)**,
+clearly below the 0.55 keep threshold, so it was reverted. Likely the penalty
+double-counts weakness already captured by the isolated/doubled terms and by
+the mobility/king-safety shape.
