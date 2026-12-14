@@ -1207,3 +1207,22 @@ binary scored **0.433 (16 W, 20 D, 24 L, about -47 Elo, +/- 89 at 95%)**,
 clearly below the 0.55 keep threshold, so it was reverted. Likely the penalty
 double-counts weakness already captured by the isolated/doubled terms and by
 the mobility/king-safety shape.
+
+## 2026-12-14: space advantage (kept)
+
+Added a space term: count the central squares (files c-f, the third to fifth
+ranks from each side) that a side can use -- i.e. squares in the existing
+`mobArea` mask, which already excludes the side's own pieces and every square
+an enemy pawn controls. Scored 4 cp per square in the middlegame and 2 in the
+endgame, colour-symmetric, computed once per evaluation from masks that were
+already built for mobility.
+
+Files touched: `src/eval.cpp`.
+
+Measured: `python3 tools/preflight.py --selfplay` reports build, `make test`,
+bench and the match all PASS. A 60-game depth-5 A/B against `build/seger_ref`
+(the pre-change binary) scored **0.600 (23 W, 26 D, 11 L, about +70 Elo,
++/- 90 at 95%)**, above the 0.55 keep threshold. A lighter 3/1 weighting of the
+same term only reached 0.525, so the size of the bonus matters; 4/2 is kept.
+Note the deterministic 8-opening self-play sample is small, so treat the exact
+Elo figure as rough.

@@ -385,6 +385,17 @@ int evaluate(const Position& pos) {
     // enemy pawn chain. pawnAtt was built above, so this is one AND per colour.
     uint64_t mobArea[COLOR_NB];
     for (Color c : {us, them}) mobArea[c] = ~(pos.colorBB(c) | pawnAtt[~c]);
+
+    // Space: the central squares on the third to fifth ranks from each side.
+    // A square no enemy pawn controls is one our pieces can use freely, so a
+    // side that owns more of them has more room to manoeuvre. Built once.
+    uint64_t spaceArea[COLOR_NB] = {0, 0};
+    for (Color c : {us, them}) {
+        const int lo = (c == WHITE) ? 1 : 4;
+        const int hi = (c == WHITE) ? 3 : 6;
+        for (int r = lo; r <= hi; ++r)
+            for (int f = 2; f <= 5; ++f) spaceArea[c] |= bitOf(makeSquare(f, r));
+    }
     for (Color c : {us, them}) {
         const int sign = (c == us) ? 1 : -1;
         const uint64_t enemyPawns = (c == us) ? theirPawns : ourPawns;
@@ -539,6 +550,18 @@ int evaluate(const Position& pos) {
                 eg += sign * OUTPOST_EG;
             }
         }
+    }
+
+    // --- Space --------------------------------------------------------------
+    // mobArea already removes our own pieces and every square an enemy pawn
+    // controls, so the intersection counts the central squares we can actually
+    // use. Worth more in the middlegame, where the extra room lets pieces
+    // switch wings; nearly nothing once the board is empty.
+    for (Color c : {us, them}) {
+        const int sign = (c == us) ? 1 : -1;
+        const int n = popcount(mobArea[c] & spaceArea[c]);
+        mg += sign * n * 4;
+        eg += sign * n * 2;
     }
 
     // --- Bishop pair --------------------------------------------------------
