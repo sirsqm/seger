@@ -1210,7 +1210,7 @@ the mobility/king-safety shape.
 
 ## 2026-12-14: space advantage (kept)
 
-Added a space term: count the central squares (files c-f, the third to fifth
+Added a space term: count the central squares (files c-f, the second to fourth
 ranks from each side) that a side can use -- i.e. squares in the existing
 `mobArea` mask, which already excludes the side's own pieces and every square
 an enemy pawn controls. Scored 4 cp per square in the middlegame and 2 in the
@@ -1224,5 +1224,5 @@ bench and the match all PASS. A 60-game depth-5 A/B against `build/seger_ref`
 (the pre-change binary) scored **0.600 (23 W, 26 D, 11 L, about +70 Elo,
 +/- 90 at 95%)**, above the 0.55 keep threshold. A lighter 3/1 weighting of the
 same term only reached 0.525, so the size of the bonus matters; 4/2 is kept.
-Note the deterministic 8-opening self-play sample is small, so treat the exact
-Elo figure as rough.
+A follow-up 60-game depth-6 match was neutral (0.500), so the effect is small
+and the deterministic 8-opening sample is noisy; treat the Elo figure as rough.

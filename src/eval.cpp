@@ -386,7 +386,7 @@ int evaluate(const Position& pos) {
     uint64_t mobArea[COLOR_NB];
     for (Color c : {us, them}) mobArea[c] = ~(pos.colorBB(c) | pawnAtt[~c]);
 
-    // Space: the central squares on the third to fifth ranks from each side.
+    // Space: the central squares on the second to fourth ranks from each side.
     // A square no enemy pawn controls is one our pieces can use freely, so a
     // side that owns more of them has more room to manoeuvre. Built once.
     uint64_t spaceArea[COLOR_NB] = {0, 0};
