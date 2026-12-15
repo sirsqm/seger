@@ -79,6 +79,15 @@ private:
     Move killers_[MAX_PLY][2];
     int history_[PIECE_NB][BOARD_SIZE];
 
+    // Capture history: MVV-LVA ranks every capture of the same victim by the
+    // value of the attacker and nothing else, so among equal-value captures it
+    // cannot tell the one that refuted the opponent last time from the one that
+    // merely lost material. This table learns that, keyed like the quiet
+    // history by the capturing piece and its destination square (the victim is
+    // already encoded in the MVV-LVA term). It is capped at CAPT_HISTORY_MAX so the
+    // capture band stays above the killers and MVV-LVA keeps its say.
+    int captHist_[PIECE_NB][BOARD_SIZE];
+
     // Static evaluation of the node at each ply of the current line. Comparing
     // this node's eval with the one two plies up (same side to move) tells the
     // search whether the position is improving or getting worse; pruning

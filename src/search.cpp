@@ -60,6 +60,11 @@ constexpr int QS_TT_DEPTH = 0;
 // grow far past the range of the others, so the table stops discriminating
 // between moves; the cap also keeps the arithmetic inside `int`.
 constexpr int HISTORY_MAX = 1 << 14;
+// Capture history is added straight onto the MVV-LVA score, which separates
+// victims by at least 16 * (320 - 100) = 3520 (pawn vs knight). Capping it well
+// under that gap keeps the history to breaking ties between captures of the same
+// victim instead of reordering a queen win below a pawn grab.
+constexpr int CAPT_HISTORY_MAX = 2000;
 
 }  // namespace
 
@@ -110,7 +115,7 @@ void Search::rankMoves(const std::vector<Move>& moves, const Move& ttMove, int p
             r = 1'000'000;
         } else {
             const int cs = captureScore(pos_, m);
-            if (cs != 0) r = 500'000 + cs;
+            if (cs != 0) r = 500'000 + cs + captHist_[pos_.pieceOn(m.from)][m.to];
             else if (m == killers_[ply][0]) r = 400'000;
             else if (m == killers_[ply][1]) r = k2;
             else if (m == counter) r = 250'000;
@@ -486,6 +491,10 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
                     ch2 += depth * depth;
                     if (ch2 > HISTORY_MAX) ch2 = HISTORY_MAX;
                 }
+            } else {
+                int& ch = captHist_[pos_.pieceOn(m.from)][m.to];
+                ch += depth * depth;
+                if (ch > CAPT_HISTORY_MAX) ch = CAPT_HISTORY_MAX;
             }
             break;
         }
@@ -508,6 +517,10 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
                 ch2 -= depth * depth;
                 if (ch2 < -HISTORY_MAX) ch2 = -HISTORY_MAX;
             }
+        } else {
+            int& ch = captHist_[pos_.pieceOn(m.from)][m.to];
+            ch -= depth * depth;
+            if (ch < -CAPT_HISTORY_MAX) ch = -CAPT_HISTORY_MAX;
         }
         if (score > alpha) alpha = score;
     }
@@ -541,6 +554,7 @@ Move Search::think(const SearchLimits& limits) {
     std::fill(&killers_[0][0], &killers_[0][0] + MAX_PLY * 2, MOVE_NONE);
     std::fill(evalStack_, evalStack_ + MAX_PLY, -INF);
     for (auto& row : history_) for (int& v : row) v = 0;
+    for (auto& row : captHist_) for (int& v : row) v = 0;
     std::fill(contHist_.begin(), contHist_.end(), 0);
     std::fill(contHist2_.begin(), contHist2_.end(), 0);
     for (auto& row : counterMove_) for (Move& mv : row) mv = MOVE_NONE;

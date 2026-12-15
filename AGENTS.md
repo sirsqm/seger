@@ -161,6 +161,28 @@ re-introduce them without a fresh match that beats the baseline:
 
 ## Wins (measured)
 
+- **Capture history in the capture band.** MVV-LVA (`victim * 16 - attacker`)
+  ranks every capture of the same victim by the value of the attacker and
+  nothing else, so it cannot tell the capture that refuted the opponent last time
+  from the one that merely loses material. `captHist_[PIECE_NB][BOARD_SIZE]` is
+  now keyed like the quiet history (capturing piece, destination square — the
+  victim is already in the MVV-LVA term), bumped by `depth * depth` on a capture
+  beta cutoff and malused on a capture that failed low, and added to the capture
+  band score (`500'000 + mvvLva + captHist`). It is capped at
+  `CAPT_HISTORY_MAX = 2000`, deliberately well under the 3520 minimum gap
+  between two distinct victims (`16 * (320 - 100)`), so the history only breaks
+  ties within a victim instead of ranking a pawn grab above a queen win; the
+  first version reused `HISTORY_MAX` (16384) and that larger cap is what the
+  table should not have. Cleared per `think()` alongside the quiet history.
+  Depth-9 bench: 353,349 -> 336,463 nodes (the tree shrinks slightly). Strength:
+  **0.531 over 240 games at depth 5** (A 90 W, 75 D, 75 L; about +22 Elo, +/- 44
+  at 95%) against the pre-change binary — mildly positive, inside the noise
+  band, so this is kept as neutral-to-positive and cheap rather than as a
+  measured win. Do not read the 0.531 as proof; a deeper corpus (depth 6+) would
+  be needed to resolve it. Note also that capping the table at 2000 instead of
+  16384 changed no game in that match (identical 90/75/75), i.e. the reordering
+  across victims was rare here anyway.
+
 - **Connected passed pawns.** `evaluate` scored each passer on its own but
   nothing for the classic case of two passers on adjacent files that defend each
   other. A per-pawn check over the already-built `passed[c]` bitboard now adds
