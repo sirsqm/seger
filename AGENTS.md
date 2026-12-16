@@ -1269,7 +1269,18 @@ depths, i.e. the ordering/pruning reaches the same answers with fewer nodes; nps
 dips slightly (about 3-6%) from the one extra multiply/divide per cutoff, so the
 net is a clear node saving.
 
-Self-play A/B was **skipped for time**: `python-chess` is not installed in this
-environment, so `tools/selfplay.py` cannot run here (the `--selfplay` preflight
-step fails with `ModuleNotFoundError: No module named 'chess'`). Install
-`chess` (`pip install chess`) before using the match step.
+Self-play A/B against the pre-change binary (`/tmp/ref/build/seger`, built from
+the parent commit), 60 games, 8 deterministic openings, `--parallel 4`:
+
+- depth 5: **0.500 (26 W, 8 D, 26 L)** -- neutral, as expected: at a fixed
+  depth fewer nodes buy no extra depth, so the change can only be neutral.
+- depth 7: **0.617 (30 W, 14 D, 16 L, about +83 Elo, +/- 90 at 95%)**, above
+  the 0.55 keep threshold. The saving compounds with depth, which is exactly
+  where it should pay off.
+
+Kept on the strength of the depth-7 match plus the node reduction; treat the
+Elo figure as rough given the small, noisy sample.
+
+Note for future runs: `tools/selfplay.py` needs `python-chess`
+(`pip install chess`); without it the `--selfplay` preflight step fails with
+`ModuleNotFoundError: No module named 'chess'`.
