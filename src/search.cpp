@@ -66,6 +66,18 @@ constexpr int HISTORY_MAX = 1 << 14;
 // victim instead of reordering a queen win below a pawn grab.
 constexpr int CAPT_HISTORY_MAX = 2000;
 
+// History gravity: `h += bonus - h * |bonus| / max`. A plain clamped `h +=
+// bonus` saturates: once the few moves that cut off early in a search have hit
+// the cap, every later cutoff adds nothing, so the table stops distinguishing
+// the move that keeps refuting lines now from the one that refuted one line
+// long ago. The pull-back term makes each bonus decay the entry in proportion
+// to its size, so recent evidence always dominates and the entry can never
+// leave [-max, max] (|h'| <= |h|(1 - b/max) + b <= max for b <= max), which
+// also means the explicit clamps are no longer needed.
+inline int historyGravity(int h, int bonus, int max) {
+    return h + bonus - h * (bonus < 0 ? -bonus : bonus) / max;
+}
+
 }  // namespace
 
 bool Search::timeUp() {
@@ -478,23 +490,19 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
                 if (prevPiece_ != NO_PIECE)
                     counterMove_[prevPiece_][prevTo_] = m;
                 const Piece pc = pos_.pieceOn(m.from);
-                int& h = history_[pc][m.to];
-                h += depth * depth;
-                if (h > HISTORY_MAX) h = HISTORY_MAX;
+                const int bonus = depth * depth;
+                history_[pc][m.to] = historyGravity(history_[pc][m.to], bonus, HISTORY_MAX);
                 if (prevPiece_ != NO_PIECE) {
                     int& ch = contHist_[contIndex(prevPiece_, prevTo_, pc, m.to)];
-                    ch += depth * depth;
-                    if (ch > HISTORY_MAX) ch = HISTORY_MAX;
+                    ch = historyGravity(ch, bonus, HISTORY_MAX);
                 }
                 if (prev2Piece_ != NO_PIECE) {
                     int& ch2 = contHist2_[contIndex(prev2Piece_, prev2To_, pc, m.to)];
-                    ch2 += depth * depth;
-                    if (ch2 > HISTORY_MAX) ch2 = HISTORY_MAX;
+                    ch2 = historyGravity(ch2, bonus, HISTORY_MAX);
                 }
             } else {
                 int& ch = captHist_[pos_.pieceOn(m.from)][m.to];
-                ch += depth * depth;
-                if (ch > CAPT_HISTORY_MAX) ch = CAPT_HISTORY_MAX;
+                ch = historyGravity(ch, depth * depth, CAPT_HISTORY_MAX);
             }
             break;
         }
@@ -504,23 +512,19 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
         // was, so the ordering never learns from failures.
         if (!isCapture) {
             const Piece pc = pos_.pieceOn(m.from);
-            int& h = history_[pc][m.to];
-            h -= depth * depth;
-            if (h < -HISTORY_MAX) h = -HISTORY_MAX;
+            const int malus = -depth * depth;
+            history_[pc][m.to] = historyGravity(history_[pc][m.to], malus, HISTORY_MAX);
             if (prevPiece_ != NO_PIECE) {
                 int& ch = contHist_[contIndex(prevPiece_, prevTo_, pc, m.to)];
-                ch -= depth * depth;
-                if (ch < -HISTORY_MAX) ch = -HISTORY_MAX;
+                ch = historyGravity(ch, malus, HISTORY_MAX);
             }
             if (prev2Piece_ != NO_PIECE) {
                 int& ch2 = contHist2_[contIndex(prev2Piece_, prev2To_, pc, m.to)];
-                ch2 -= depth * depth;
-                if (ch2 < -HISTORY_MAX) ch2 = -HISTORY_MAX;
+                ch2 = historyGravity(ch2, malus, HISTORY_MAX);
             }
         } else {
             int& ch = captHist_[pos_.pieceOn(m.from)][m.to];
-            ch -= depth * depth;
-            if (ch < -CAPT_HISTORY_MAX) ch = -CAPT_HISTORY_MAX;
+            ch = historyGravity(ch, -depth * depth, CAPT_HISTORY_MAX);
         }
         if (score > alpha) alpha = score;
     }

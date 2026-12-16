@@ -1248,3 +1248,28 @@ bench and the match all PASS. A 60-game depth-5 A/B against `build/seger_ref`
 same term only reached 0.525, so the size of the bonus matters; 4/2 is kept.
 A follow-up 60-game depth-6 match was neutral (0.500), so the effect is small
 and the deterministic 8-opening sample is noisy; treat the Elo figure as rough.
+
+## 2026-12-16: history gravity instead of clamped history (kept)
+
+The quiet history, capture history and both continuation-history tables used a
+plain clamped `h += depth*depth`. Once the handful of moves that cut off early
+in an iterative-deepening search hit `HISTORY_MAX`, every later cutoff added
+nothing, so the table kept ranking a move that refuted one line long ago above
+the move refuting lines now. Each update is now
+`h += bonus - h * |bonus| / max` (helper `historyGravity` in `search.cpp`), the
+standard pull-back/gravity form: bigger bonuses decay the entry more, recent
+evidence always dominates, and the result stays inside `[-max, max]`, so the
+explicit clamps are gone.
+
+Files touched: `src/search.cpp`.
+
+Measured: `make test` and the bench are PASS. `make bench` at depth 9 visits
+**331593 nodes instead of 377561 (-12.2%)** for the same eight positions and
+depths, i.e. the ordering/pruning reaches the same answers with fewer nodes; nps
+dips slightly (about 3-6%) from the one extra multiply/divide per cutoff, so the
+net is a clear node saving.
+
+Self-play A/B was **skipped for time**: `python-chess` is not installed in this
+environment, so `tools/selfplay.py` cannot run here (the `--selfplay` preflight
+step fails with `ModuleNotFoundError: No module named 'chess'`). Install
+`chess` (`pip install chess`) before using the match step.
