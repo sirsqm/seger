@@ -92,6 +92,15 @@ control, not an official rating-list number; treat it as a ballpark. The
 
 These were measured with `tools/selfplay.py` and did **not** help; do not
 re-introduce them without a fresh match that beats the baseline:
+- **Excluding checking moves from late move reduction** (compute
+  `pos_.isInCheck(pos_.sideToMove())` after `doMove` and force `R = 0` for a move
+  that gives check; bench depth 9: 456,931 -> 403,213 nodes). The reasoning is
+  sound — LMR only re-searches on `score > alpha`, so a checking move that is
+  best but scores low at the reduced depth is never re-searched — but the match
+  says it buys nothing at real depth: **0.531 over 400 games at depth 5**
+  (+22 Elo, +/- 34) against the pre-change binary, and **0.468 over 600 games at
+  depth 6** (-22 Elo, +/- 28). Reverted; a single depth-5 match again pointed the
+  wrong way.
 - **Late move pruning confined to `depth <= 2`** (guard moved from `depth <= 3`;
   bench depth 9: 503804 -> 464421 nodes). This one is the trap to remember: it
   looks like a win at the usual screening depth. 240 games at depth 5 scored

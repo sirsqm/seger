@@ -438,21 +438,14 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
             // quiet moves late in the list are unlikely to be best, so scout
             // them one or two plies shallower and re-search if they surprise us.
             int R = 0;
-            // A move that leaves the opponent in check is forcing, and the
-            // scouted search below cannot be trusted to score it: the re-search
-            // only fires when the reduced score beats alpha, so a checking move
-            // that is in fact best but scores low at the reduced depth is never
-            // re-searched and the tactic is lost. Checking moves therefore keep
-            // their full depth.
-            const bool givesCheck = pos_.isInCheck(pos_.sideToMove());
-            if (!givesCheck && depth >= 3 && moveCount >= 4 && isCapture && !inCheck &&
-                m != ttMove && moveCount >= 6) {
+            if (depth >= 3 && moveCount >= 4 && isCapture && !inCheck && m != ttMove &&
+                moveCount >= 6) {
                 // A capture that is this far down the list is not the obvious
                 // tactic the move ordering expected, so scout it a ply shallower
                 // and let the re-search below catch the one that surprises us.
                 R = 1;
-            } else if (!givesCheck && depth >= 3 && moveCount >= 4 && !isCapture && !inCheck &&
-                m != ttMove && m != killers_[ply][0] && m != killers_[ply][1]) {
+            } else if (depth >= 3 && moveCount >= 4 && !isCapture && !inCheck && m != ttMove &&
+                m != killers_[ply][0] && m != killers_[ply][1]) {
                 // Standard logarithmic reduction schedule: R grows with both the
                 // remaining depth and how late the move is in the list, so a
                 // shallow node barely reduces while a deep one can drop a late
