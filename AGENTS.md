@@ -1293,3 +1293,25 @@ Elo figure as rough given the small, noisy sample.
 Note for future runs: `tools/selfplay.py` needs `python-chess`
 (`pip install chess`); without it the `--selfplay` preflight step fails with
 `ModuleNotFoundError: No module named 'chess'`.
+
+## Bad-capture pruning in the main search (2026-12-18)
+
+A capture that loses material in a static exchange can never win anything -- the
+opponent simply recaptures -- but the main search still searched every one of
+them at full width. Quiescence already refused bad captures
+(`pieceValue(attacker) > pieceValue(victim) && see(m) < 0`); `search()` now does
+the same for `depth <= 4` (never in check, never the first move, never while a
+mate score is on the table). Shallow nodes stop spending depth on losing
+captures and the ordering budget goes to the moves that can actually raise
+alpha.
+
+Files touched: `src/search.cpp` (one guard in the move loop of `Search::search`).
+
+Measured: `python3 tools/preflight.py` PASS (build, `make test`, bench).
+`make bench` at depth 9 visits 317597 nodes instead of 331593.
+
+Self-play A/B against the pre-change binary built from the parent commit
+(`/tmp/base/build/seger`), 120 games, `--depth 5 --parallel 4`:
+**0.683 (66 W, 32 D, 22 L, about +134 Elo, +/- 67 at 95%)**, well above the
+0.55 keep threshold. The gain is largest at low depth, where the pruned
+captures would otherwise eat a large share of the search tree.

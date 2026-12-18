@@ -397,6 +397,16 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
         const bool isCapture = pos_.pieceOn(m.to) != NO_PIECE || m.hasFlag(MF_ENPASSANT) ||
                                m.promotion != NO_PIECE_TYPE;
 
+        // Bad-capture pruning: a capture that loses material in a static
+        // exchange cannot win anything -- the opponent simply recaptures -- so
+        // at a shallow node it is not worth the full-width search. Quiescence
+        // already refuses these; this keeps the main search from spending depth
+        // on them as well. Skipped in check, on the first move, and while a mate
+        // score is on the table.
+        if (!inCheck && isCapture && depth <= 4 && moveCount > 0 &&
+            !isMateScore(alpha) && !isMateScore(beta) && pos_.see(m) < 0)
+            continue;
+
         // Late move pruning: at a shallow node the quiet moves this far down
         // the list have already failed to raise alpha, so the chance that one
         // of them is best is small. The threshold is deliberately loose (it
