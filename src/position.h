@@ -107,6 +107,7 @@ public:
     void print() const;
 
 private:
+    bool parseFen(const std::string& fen);
     std::array<Piece, BOARD_SIZE> board_;
     Color side_;
     int castling_;

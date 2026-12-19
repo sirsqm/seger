@@ -20,6 +20,7 @@ large differences. Treat a +20 game scoreline as noise and run more games.
 import argparse
 import itertools
 import math
+import statistics
 import multiprocessing
 import sys
 import time
@@ -147,14 +148,25 @@ def main() -> int:
     score = 0.0
     wins = losses = draws = 0
 
-    if args.parallel > 1:
+    results = {}
+    if args.parallel > 1 or args.max_seconds > 0:
         # Pair each opening with both colours: game 2k has A on white, game 2k+1
         # has A on black for the same opening. Decoupling colour from the opening
         # removes the side-A bias a plain i%2 / i%8 scheme produces.
         jobs = [job for _, job in _ordered_jobs(args, openings)]
-        results = {}
-        with multiprocessing.Pool(processes=args.parallel) as pool:
-            for index, result in pool.imap_unordered(_play_one, jobs):
+        with multiprocessing.Pool(processes=max(1, args.parallel)) as pool:
+            pending = pool.imap_unordered(_play_one, jobs)
+            while len(results) < len(jobs):
+                remaining = (args.max_seconds - (time.monotonic() - args._start)
+                             if args.max_seconds > 0 else None)
+                if remaining is not None and remaining <= 0:
+                    print("stopping: --max-seconds reached", flush=True)
+                    break
+                try:
+                    index, result = pending.next(timeout=remaining)
+                except multiprocessing.TimeoutError:
+                    print("stopping: --max-seconds reached", flush=True)
+                    break
                 results[index] = result
                 score += result
                 if result == 1.0:
@@ -188,6 +200,7 @@ def main() -> int:
                 a_is_white = (i % 2 == 0)
                 result = play_game(engine_a, engine_b, opening, limit, a_is_white,
                                    args.max_plies)
+                results[i] = result
                 score += result
                 games_played += 1
                 if result == 1.0:
@@ -215,6 +228,13 @@ def main() -> int:
         ci_elo = 400.0 * margin / (math.log(10.0) * frac * (1.0 - frac))
     print(f"A - B Elo ~ {elo_diff(frac, games_played):+.1f} "
           f"(+/- {ci_elo:.0f} at 95%, rough)")
+    pairs = [(results[i] + results[i + 1]) / 2
+             for i in range(0, args.games - 1, 2)
+             if i in results and i + 1 in results]
+    if len(pairs) >= 2:
+        paired_margin = 1.96 * statistics.stdev(pairs) / math.sqrt(len(pairs))
+        print(f"Paired openings: {len(pairs)}  score {statistics.mean(pairs):.3f} "
+              f"(+/- {paired_margin:.3f} at 95%, normal approximation)")
     return 0
 
 

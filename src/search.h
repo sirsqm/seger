@@ -46,7 +46,10 @@ public:
           contHist2_((size_t)PIECE_NB * 64 * PIECE_NB * 64, 0) {}
 
     // Runs an iterative-deepening search and returns the best move found.
-    Move think(const SearchLimits& limits);
+    Move think(const SearchLimits& limits, bool resetStop = true);
+
+    // Called before starting a worker so an immediate stop cannot be lost.
+    void prepareSearch() { stopRequested_.store(false); }
 
     // Reports search progress as UCI "info" lines to `out`.
     void setInfoCallback(std::ostream& out) { out_ = &out; }

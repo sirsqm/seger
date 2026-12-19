@@ -151,7 +151,7 @@ void Search::rankMoves(const std::vector<Move>& moves, const Move& ttMove, int p
 
 int Search::quiescence(int alpha, int beta, int ply) {
     ++nodes_;
-    if ((nodes_ & 2047) == 0 && timeUp()) return alpha;
+    if (((nodeLimit_ > 0 && nodeLimit_ <= 4096) || (nodes_ & 2047) == 0) && timeUp()) return alpha;
 
     // A capture can leave bare kings or a lone minor; then the line is dead.
     if (pos_.hasInsufficientMaterial()) return DRAW;
@@ -281,7 +281,7 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
     if (ply >= MAX_PLY - 1) return evaluate(pos_);
 
     ++nodes_;
-    if ((nodes_ & 2047) == 0 && timeUp()) return alpha;
+    if (((nodeLimit_ > 0 && nodeLimit_ <= 4096) || (nodes_ & 2047) == 0) && timeUp()) return alpha;
 
     const int alphaOrig = alpha;
 
@@ -575,10 +575,10 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
     return bestScore;
 }
 
-Move Search::think(const SearchLimits& limits) {
+Move Search::think(const SearchLimits& limits, bool resetStop) {
     start_ = std::chrono::steady_clock::now();
     stopped_ = false;
-    stopRequested_.store(false);
+    if (resetStop) prepareSearch();
     nodes_ = 0;
     nodeLimit_ = limits.nodes;
     if (ttEnabled_) tt_.newSearch();

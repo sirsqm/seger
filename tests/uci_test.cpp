@@ -34,7 +34,7 @@ static std::string runUci(const std::string& script) {
     std::ostringstream out;
     std::streambuf* oldIn = std::cin.rdbuf(in.rdbuf());
     std::streambuf* oldOut = std::cout.rdbuf(out.rdbuf());
-    uciLoop();
+    uciLoop(false);
     std::cin.rdbuf(oldIn);
     std::cout.rdbuf(oldOut);
     return out.str();

@@ -5,7 +5,7 @@ The engine runs as a child process; this server exposes a tiny JSON API and
 serves a self-contained board UI (no CDN, no external assets).
 
     make
-    python3 tools/server.py            # listens on 0.0.0.0:12000
+    python3 tools/server.py            # listens on 127.0.0.1:12000
     python3 tools/server.py --port 12001
 
 Then open the workspace's work URL for that port.
@@ -13,6 +13,7 @@ Then open the workspace's work URL for that port.
 
 import argparse
 import json
+import math
 import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,7 +27,7 @@ WEB = os.path.join(HERE, "web")
 INDEX = os.path.join(WEB, "index.html")
 PIECES = os.path.join(WEB, "pieces")
 
-ENGINE_PATH = os.path.join(ROOT, "build", "seger")
+ENGINE_PATH = os.path.join(ROOT, "build", "seger" + (".exe" if os.name == "nt" else ""))
 
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -53,8 +54,17 @@ def engine():
 
 def board_from(fen, moves):
     board = chess.Board(fen or chess.STARTING_FEN)
+    if moves is not None and (not isinstance(moves, list) or len(moves) > 1024):
+        raise ValueError("moves must be a list of at most 1024 moves")
+    if not board.is_valid():
+        raise ValueError("invalid chess position")
     for uci in moves or []:
-        board.push(chess.Move.from_uci(uci))
+        if not isinstance(uci, str):
+            raise ValueError("invalid move")
+        move = chess.Move.from_uci(uci)
+        if move not in board.legal_moves:
+            raise ValueError("illegal move")
+        board.push(move)
     return board
 
 
@@ -123,10 +133,23 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, f.read(), CONTENT_TYPES.get(ext, "application/octet-stream"))
 
     def do_POST(self):
-        length = int(self.headers.get("Content-Length", 0))
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            self.close_connection = True
+            self._json({"error": "invalid content length"}, 400)
+            return
+        if length < 0 or length > 65536:
+            self.close_connection = True
+            self._json({"error": "request too large"}, 413)
+            return
         try:
             payload = json.loads(self.rfile.read(length) or b"{}")
-        except json.JSONDecodeError:
+            if not isinstance(payload, dict):
+                raise ValueError("expected an object")
+            if payload.get("fen") is not None and not isinstance(payload["fen"], str):
+                raise ValueError("invalid FEN")
+        except (ValueError, UnicodeDecodeError):
             self._json({"error": "bad json"}, 400)
             return
 
@@ -158,7 +181,13 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"move": None, **describe(board)})
             return
 
-        seconds = float(payload.get("time", 1.0))
+        try:
+            seconds = float(payload.get("time", 1.0))
+            if not math.isfinite(seconds):
+                raise ValueError("invalid time")
+        except (TypeError, ValueError, OverflowError):
+            self._json({"error": "invalid time"}, 400)
+            return
         seconds = max(0.05, min(seconds, 30.0))
         limit = chess.engine.Limit(time=seconds)
 
@@ -180,7 +209,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 12000)))
-    ap.add_argument("--host", default="0.0.0.0")
+    ap.add_argument("--host", default="127.0.0.1")
     args = ap.parse_args()
 
     if not os.path.exists(ENGINE_PATH):

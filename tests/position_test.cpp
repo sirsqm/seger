@@ -93,6 +93,22 @@ int main() {
         check(moves.empty() && pos.isInCheck(WHITE), "fool's mate: no legal moves, in check");
     }
 
+    // Invalid FENs must leave the previous position unchanged.
+    {
+        Position pos;
+        pos.setStartpos();
+        const std::string original = pos.fen();
+        for (const char* fen : {
+                 "8/8/8/8/8/8/8/8 w - - 0 1",
+                 "8/8/8/8/8/8/8/K6k x - - 0 1",
+                 "8/8/8/8/8/8/K6k w - - 0 1",
+                 "4k3/8/8/8/8/8/8/4K3 w K - 0 1",
+                 "4k3/8/8/8/8/8/8/4K3 w - e4 0 1",
+                 "4k3/8/8/8/8/8/8/4K3 w - - -1 1"}) {
+            check(!pos.setFen(fen) && pos.fen() == original, "reject invalid FEN without changing position");
+        }
+    }
+
     // Insufficient-material detection.
     {
         struct Case { const char* fen; bool dead; const char* what; };
@@ -110,12 +126,12 @@ int main() {
             {"8/8/8/8/8/8/8/KB5k b - - 0 1", true, "same test holds with Black to move"},
             {"8/8/8/8/8/8/8/KN4nk w - - 0 1", false, "two knights with a knight each: not dead"},
             {"8/8/8/8/8/8/8/KP5k w - - 0 1", false, "a pawn can promote and mate"},
-            {"8/8/8/8/8/8/8/KR5k w - - 0 1", false, "a rook mates"},
+            {"8/8/8/8/8/8/8/KR5k b - - 0 1", false, "a rook mates"},
         };
         for (const Case& c : cases) {
             Position pos;
-            pos.setFen(c.fen);
-            check(pos.hasInsufficientMaterial() == c.dead, c.what);
+            bool loaded = pos.setFen(c.fen);
+            check(loaded && pos.hasInsufficientMaterial() == c.dead, c.what);
         }
     }
 

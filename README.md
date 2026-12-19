@@ -61,6 +61,23 @@ python3 tools/preflight.py --selfplay # also a capped A/B match
 Each step is killed if it overruns, and the script exits nonzero on failure or
 timeout, so a slow build or a runaway search cannot hold a run past its budget.
 
+## Additional checks
+
+```sh
+python3 tests/uci_integration.py             # live UCI interruption tests
+python3 -m pip install python-chess
+python3 tests/web_api_test.py               # web input validation
+python3 tools/bench_report.py --runs 5       # JSON with median timings
+```
+
+CI also runs AddressSanitizer and UndefinedBehaviorSanitizer builds.
+Self-play pairs each opening with both colours and reports a confidence
+interval for paired scores when at least two pairs finish. Small samples
+remain noisy. Use `--max-seconds` to cap a match.
+
+The web server binds to localhost by default. To expose it on a trusted
+network, explicitly set `HOST=0.0.0.0` when running `make serve`.
+
 ## Running
 
 Seger speaks UCI on standard input/output, so it works with any UCI GUI

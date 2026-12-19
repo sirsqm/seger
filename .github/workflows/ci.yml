@@ -9,19 +9,34 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-
       - name: Build the engine
-        run: make
-
-      - name: Run the test suites
+        run: make -j2
+      - name: Run C++ tests
         run: make test
-
-      - name: Smoke-test the UCI loop
+      - name: Test asynchronous UCI
+        run: python3 tests/uci_integration.py
+      - name: Test web API
         run: |
-          printf 'uci\nposition startpos\ngo depth 4\nquit\n' \
-            | ./build/seger | grep -q 'bestmove'
+          python3 -m pip install python-chess
+          python3 tests/web_api_test.py
+      - name: Benchmark
+        run: |
+          make bench
+          python3 tools/bench_report.py --runs 3
 
-      - name: Benchmark (node-count signature)
-        run: make bench
+  sanitizers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test with address and undefined behavior sanitizers
+        env:
+          CXXFLAGS: -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=address,undefined -fno-omit-frame-pointer
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          make -j2 test
+          python3 tests/uci_integration.py

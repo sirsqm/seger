@@ -1,6 +1,7 @@
 #include "position.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cstring>
 #include <iostream>
 #include <sstream>
@@ -145,6 +146,61 @@ void Position::setStartpos() {
 }
 
 bool Position::setFen(const std::string& fen) {
+    // Validate before changing the current position.
+    std::istringstream input(fen);
+    std::string board, side, castle, ep, half, full, extra;
+    if (!(input >> board >> side >> castle >> ep >> half >> full) || (input >> extra))
+        return false;
+    if (side != "w" && side != "b") return false;
+    int rank = 0, file = 0, whiteKings = 0, blackKings = 0;
+    for (char c : board) {
+        if (c == '/') {
+            if (file != 8 || ++rank >= 8) return false;
+            file = 0;
+        } else if (c >= '1' && c <= '8') {
+            file += c - '0';
+        } else {
+            if (std::string("PNBRQKpnbrqk").find(c) == std::string::npos) return false;
+            whiteKings += c == 'K';
+            blackKings += c == 'k';
+            ++file;
+        }
+        if (file > 8) return false;
+    }
+    if (rank != 7 || file != 8 || whiteKings != 1 || blackKings != 1) return false;
+    if (castle != "-") {
+        std::string seen;
+        for (char c : castle) {
+            if (std::string("KQkq").find(c) == std::string::npos ||
+                seen.find(c) != std::string::npos) return false;
+            seen += c;
+        }
+    }
+    if (ep != "-" && (ep.size() != 2 || stringToSquare(ep) == SQ_NONE ||
+        ep[1] != (side == "w" ? '6' : '3'))) return false;
+    auto validNumber = [](const std::string& text, int minimum) {
+        int value = 0;
+        auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+        return result.ec == std::errc{} && result.ptr == text.data() + text.size() &&
+               value >= minimum && value < 1000000000;
+    };
+    if (!validNumber(half, 0) || !validNumber(full, 1)) return false;
+    Position candidate;
+    if (!candidate.parseFen(fen)) return false;
+    // The side that just moved cannot have left its king in check.
+    if (candidate.isInCheck(~candidate.side_)) return false;
+    const int rights = candidate.castling_;
+    if ((rights & (WHITE_OO | WHITE_OOO)) && candidate.board_[makeSquare(4, 0)] != W_KING) return false;
+    if ((rights & (BLACK_OO | BLACK_OOO)) && candidate.board_[makeSquare(4, 7)] != B_KING) return false;
+    if ((rights & WHITE_OO) && candidate.board_[makeSquare(7, 0)] != W_ROOK) return false;
+    if ((rights & WHITE_OOO) && candidate.board_[makeSquare(0, 0)] != W_ROOK) return false;
+    if ((rights & BLACK_OO) && candidate.board_[makeSquare(7, 7)] != B_ROOK) return false;
+    if ((rights & BLACK_OOO) && candidate.board_[makeSquare(0, 7)] != B_ROOK) return false;
+    *this = std::move(candidate);
+    return true;
+}
+
+bool Position::parseFen(const std::string& fen) {
     board_.fill(NO_PIECE);
     byColor_[WHITE] = byColor_[BLACK] = 0;
     for (auto& b : byType_) b = 0;

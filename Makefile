@@ -124,7 +124,7 @@ verify:
 # engine is served from build/seger on the given PORT (default 12000), which is
 # the port the workspace work URL proxies. Open that URL to play.
 serve: $(ENGINE)
-	@python3 tools/server.py --port $(or $(PORT),12000) --host 0.0.0.0
+	@python3 tools/server.py --port $(or $(PORT),12000) --host $(or $(HOST),127.0.0.1)
 
 clean:
 	rm -rf $(BUILD_DIR)
