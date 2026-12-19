@@ -19,7 +19,7 @@ PW, PH = W - ML - MR, H - MT - MB
 
 def main():
     rows = []
-    with open(TSV, newline="") as f:
+    with open(TSV, newline="", encoding="utf-8") as f:
         r = csv.reader(f, delimiter="\t")
         next(r, None)
         for row in r:
@@ -86,7 +86,7 @@ def main():
                    f'font-size="10">{date}</text>')
     svg.append('</svg>')
 
-    with open(OUT, "w") as f:
+    with open(OUT, "w", encoding="utf-8") as f:
         f.write("\n".join(svg) + "\n")
     print(f"wrote {OUT} with {n} point(s)")
 
