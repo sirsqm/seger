@@ -1315,3 +1315,30 @@ Self-play A/B against the pre-change binary built from the parent commit
 **0.683 (66 W, 32 D, 22 L, about +134 Elo, +/- 67 at 95%)**, well above the
 0.55 keep threshold. The gain is largest at low depth, where the pruned
 captures would otherwise eat a large share of the search tree.
+
+## 2026-12-19: quiescence TT move ordering + cheaper bad-capture test (kept)
+
+Two small changes on the search hot path, both in `src/search.cpp`:
+
+1. **Quiescence now stores its best capture in the TT entry.** The depth-0
+   store always wrote `MOVE_NONE`, so a later probe of the same capture-only
+   position got a score bound but no move and had to order the freshly
+   generated capture list from scratch. The loop now tracks the best-scoring
+   capture and stores it, so the next probe orders that capture first. The
+   bound logic is unchanged and cutoffs still return without storing, so this
+   is pure move-ordering work saved, not a different tree result per node.
+2. **Bad-capture pruning skips the SEE walk when it cannot be negative.** The
+   main-search guard called `Position::see()` for every capture at `depth <= 4`.
+   As the quiescence code already notes, a capture whose attacker is worth no
+   more than its victim starts by winning the victim and can never lose
+   material, so the SEE result cannot be negative there. Testing
+   `pieceValue(attacker) > pieceValue(victim)` first (and skipping promotions
+   and en passant) is behaviour-preserving and removes the swap-sequence walk
+   on the common PxP/NxN/RxR captures.
+
+Measured: depth-9 bench **317,597 -> 315,632 nodes** (-0.6%) at the same wall
+clock; `python3 tools/preflight.py` PASS (build, `make test`, bench). A 60-game
+depth-5 A/B against the pre-change binary scored **0.700 (38 W, 8 D, 14 L,
+about +147 Elo, +/- 85 at 95%)**, well above the 0.55 keep threshold. Treat the
+Elo figure as rough (small deterministic-opening sample), but the node count is
+deterministic and the change is kept.

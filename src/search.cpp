@@ -193,6 +193,8 @@ int Search::quiescence(int alpha, int beta, int ply) {
     rankMoves(moves, ttMove, ply);
     std::vector<std::pair<int, Move>>& ranked = rankedScratch_[ply];
     const size_t n = ranked.size();
+    int bestScore = -INF;
+    Move bestMove = MOVE_NONE;
 
     for (size_t idx = 0; idx < n; ++idx) {
         // Pull the best remaining entry to the front by shifting the ones above
@@ -243,17 +245,23 @@ int Search::quiescence(int alpha, int beta, int ply) {
         int score = -quiescence(-beta, -alpha, ply + 1);
         pos_.undoMove(m);
         if (stopped_) return alpha;
+        if (score > bestScore) {
+            bestScore = score;
+            bestMove = m;
+        }
         if (score >= beta) return beta;
         if (score > alpha) alpha = score;
     }
 
     // Store the capture-search result. Depth 0 keeps the main search from
     // treating a capture-only score as a full-width result (see QS_TT_DEPTH).
+    // The best capture is kept as the entry's move so a later probe of this
+    // position orders it first instead of regenerating the capture list cold.
     if (ttEnabled_ && !stopped_) {
         BoundType bound = BOUND_EXACT;
         if (alpha <= alphaOrig) bound = BOUND_UPPER;
         else if (alpha >= beta) bound = BOUND_LOWER;
-        tt_.store(pos_.key(), scoreToTT(alpha, ply), QS_TT_DEPTH, bound, MOVE_NONE);
+        tt_.store(pos_.key(), scoreToTT(alpha, ply), QS_TT_DEPTH, bound, bestMove);
     }
     return alpha;
 }
@@ -404,8 +412,20 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
         // on them as well. Skipped in check, on the first move, and while a mate
         // score is on the table.
         if (!inCheck && isCapture && depth <= 4 && moveCount > 0 &&
-            !isMateScore(alpha) && !isMateScore(beta) && pos_.see(m) < 0)
-            continue;
+            !isMateScore(alpha) && !isMateScore(beta)) {
+            // Only a capture whose attacker is worth more than its victim can
+            // lose material in the exchange: if the victim is at least as
+            // valuable, the capture starts by winning it and ends, at worst, by
+            // giving the attacker back. Skip the SEE walk in that case (the
+            // quiescence code makes the same observation). Promotions and
+            // en-passant captures are never pruned anyway.
+            const Piece victim = pos_.pieceOn(m.to);
+            if (m.promotion == NO_PIECE_TYPE && !m.hasFlag(MF_ENPASSANT) &&
+                victim != NO_PIECE &&
+                pieceValue(typeOf(pos_.pieceOn(m.from))) > pieceValue(typeOf(victim)) &&
+                pos_.see(m) < 0)
+                continue;
+        }
 
         // Late move pruning: at a shallow node the quiet moves this far down
         // the list have already failed to raise alpha, so the chance that one
