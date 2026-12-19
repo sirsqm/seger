@@ -7,3 +7,4 @@ seger
 
 __pycache__/
 *.pyc
+build-*/

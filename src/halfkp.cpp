@@ -26,6 +26,63 @@ struct Network {
 };
 Network net;
 bool active = false;
+constexpr int PairHidden = 8;
+struct PairNetwork {
+    std::array<int16_t, PairHidden> bias{}, output{};
+    std::array<std::array<int16_t, PairHidden>, 4096> weights{};
+};
+PairNetwork pairNet;
+bool pairsActive = false;
+bool pairsLoaded = false;
+uint64_t pairGeneration = 0;
+
+int pawnPairScore(const Position& pos) {
+    if (!pairsActive) return 0;
+    struct Entry {
+        uint64_t white = 0, black = 0, generation = 0;
+        int score = 0;
+    };
+    thread_local std::array<Entry, 16384> cache{};
+    const uint64_t white = pos.pieceBB(PAWN) & pos.colorBB(WHITE);
+    const uint64_t black = pos.pieceBB(PAWN) & pos.colorBB(BLACK);
+    const uint64_t hash = white * 0x9e3779b97f4a7c15ULL ^ black * 0xbf58476d1ce4e5b9ULL;
+    Entry& e = cache[(hash ^ (hash >> 32)) & (cache.size() - 1)];
+    if (e.generation != pairGeneration || e.white != white || e.black != black) {
+        int score = 0;
+        for (Color c : {WHITE, BLACK}) {
+            uint64_t bb = c == WHITE ? white : black;
+            int squares[64], n = 0;
+            while (bb) {
+                squares[n++] = __builtin_ctzll(bb) ^ (c == BLACK ? 56 : 0);
+                bb &= bb - 1;
+            }
+            std::sort(squares, squares + n);
+            int32_t hidden[PairHidden];
+            for (int k = 0; k < PairHidden; ++k) hidden[k] = pairNet.bias[k];
+            for (int i = 0; i < n; ++i)
+                for (int j = i + 1; j < n; ++j) {
+                    const auto& row = pairNet.weights[squares[i] * 64 + squares[j]];
+                    for (int k = 0; k < PairHidden; ++k) hidden[k] += row[k];
+                }
+            int64_t value = 0;
+            for (int k = 0; k < PairHidden; ++k)
+                value += int64_t(std::clamp(hidden[k], 0, 256)) * pairNet.output[k];
+            score += (c == WHITE ? 1 : -1) * int(value / 65536);
+        }
+        e = {white, black, pairGeneration, score};
+    }
+    return pos.sideToMove() == WHITE ? e.score : -e.score;
+}
+uint64_t networkGeneration = 0;
+
+// Cache the last board seen for each king square and perspective. On a
+// king move, refresh only the pieces that differ from that cached board.
+struct RefreshEntry {
+    std::array<int16_t, H> values{};
+    std::array<uint64_t, 12> pieces{};
+    uint64_t generation = 0;
+};
+thread_local std::array<std::array<RefreshEntry, 64>, 2> refreshCache;
 
 int indexFor(Piece piece, int square, int king, Color perspective) {
     const int flip = perspective == BLACK ? 63 : 0;
@@ -115,11 +172,44 @@ bool load(const std::string& path, std::string& error) {
         error = "truncated or oversized HalfKP network"; return false;
     }
     net = std::move(candidate);
+    ++networkGeneration;
     active = true;
     return true;
 }
 
 bool enabled() { return active; }
+
+bool loadPawnPairs(const std::string& path, std::string& error) {
+    std::ifstream in(path, std::ios::binary);
+    char magic[8];
+    if (!in.read(magic, 8) || std::string(magic, 8) != "SEGERPP2") {
+        error = "invalid pawn-pair header"; return false;
+    }
+    PairNetwork candidate;
+    auto readWord = [&]() {
+        int lo = in.get(), hi = in.get();
+        if (lo < 0 || hi < 0) return int16_t(0);
+        return int16_t(uint16_t(lo) | (uint16_t(hi) << 8));
+    };
+    for (auto& w : candidate.bias) w = readWord();
+    for (auto& row : candidate.weights) for (auto& w : row) w = readWord();
+    for (auto& w : candidate.output) w = readWord();
+    if (!in || in.peek() != std::char_traits<char>::eof()) {
+        error = "truncated or oversized pawn-pair head"; return false;
+    }
+    pairNet = candidate;
+    ++pairGeneration;
+    pairsLoaded = true;
+    pairsActive = true;
+    return true;
+}
+
+bool setPawnPairsEnabled(bool enabled) {
+    pairsActive = enabled && pairsLoaded;
+    return pairsActive == enabled;
+}
+
+bool pawnPairsEnabled() { return pairsActive; }
 
 void change(State& state, Piece piece, int square, int sign, const int* kings) {
     if (typeOf(piece) == KING) {
@@ -137,16 +227,35 @@ int evaluate(const Position& pos) {
     if (refresh) state.valid = {{false, false}};
     for (Color c : {WHITE, BLACK}) {
         if (state.valid[c]) continue;
-        for (int i = 0; i < H; ++i) state.values[c][i] = net.bias[i];
+        const int king = pos.kingSquare(c);
+        RefreshEntry& entry = refreshCache[c][bitIndexOf(king)];
+        if (entry.generation != networkGeneration || refresh) {
+            entry.values = net.bias;
+            entry.pieces.fill(0);
+            entry.generation = networkGeneration;
+        }
         for (int t = PAWN; t <= QUEEN; ++t) {
-            uint64_t bb = pos.pieceBB(PieceType(t));
-            while (bb) {
-                int sq = squareOfBitIndex(__builtin_ctzll(bb));
-                Piece piece = pos.pieceOn(sq);
-                add(state.values[c], indexFor(piece, sq, pos.kingSquare(c), c), 1);
-                bb &= bb - 1;
+            for (Color owner : {WHITE, BLACK}) {
+                const int slot = (t - PAWN) * 2 + int(owner);
+                const uint64_t current = pos.pieceBB(PieceType(t)) & pos.colorBB(owner);
+                uint64_t removed = entry.pieces[slot] & ~current;
+                uint64_t added = current & ~entry.pieces[slot];
+                while (removed) {
+                    int sq = squareOfBitIndex(__builtin_ctzll(removed));
+                    Piece piece = makePiece(owner, PieceType(t));
+                    add(entry.values, indexFor(piece, sq, king, c), -1);
+                    removed &= removed - 1;
+                }
+                while (added) {
+                    int sq = squareOfBitIndex(__builtin_ctzll(added));
+                    Piece piece = makePiece(owner, PieceType(t));
+                    add(entry.values, indexFor(piece, sq, king, c), 1);
+                    added &= added - 1;
+                }
+                entry.pieces[slot] = current;
             }
         }
+        state.values[c] = entry.values;
         state.valid[c] = true;
     }
     uint8_t input[512], h1[32], h2[32];
@@ -161,6 +270,6 @@ int evaluate(const Position& pos) {
     activate(sums, h2);
     affine(net.last, h2, &result);
     // Convert the network's fixed-point score to the engine's centipawns.
-    return std::clamp(result / 32, -20000, 20000);
+    return std::clamp(result / 32 + pawnPairScore(pos), -20000, 20000);
 }
 }  // namespace seger::halfkp

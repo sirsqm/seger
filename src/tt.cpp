@@ -25,6 +25,8 @@ void TranspositionTable::clear() {
 
 void TranspositionTable::store(uint64_t key, int score, int depth,
                                BoundType bound, const Move& move) {
+    std::unique_lock<std::mutex> lock;
+    if (shared_) lock = std::unique_lock<std::mutex>(locks_[key & 1023]);
     TTEntry* bucket = &entries_[(key & mask_) * 2];
 
     // Refresh the slot already holding this position; otherwise take the
@@ -69,9 +71,19 @@ void TranspositionTable::store(uint64_t key, int score, int depth,
 }
 
 const TTEntry* TranspositionTable::probe(uint64_t key) const {
+    std::unique_lock<std::mutex> lock;
+    if (shared_) lock = std::unique_lock<std::mutex>(locks_[key & 1023]);
     const TTEntry* bucket = &entries_[(key & mask_) * 2];
     for (int i = 0; i < 2; ++i)
-        if (bucket[i].bound != BOUND_NONE && bucket[i].key == key) return &bucket[i];
+        if (bucket[i].bound != BOUND_NONE && bucket[i].key == key) {
+            // A snapshot remains valid after releasing the bucket lock.
+            if (shared_) {
+                thread_local TTEntry snapshot;
+                snapshot = bucket[i];
+                return &snapshot;
+            }
+            return &bucket[i];
+        }
     return nullptr;
 }
 

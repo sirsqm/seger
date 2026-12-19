@@ -293,3 +293,23 @@ probed from a different path.
 ## License
 
 MIT. See `LICENSE`.
+
+## Pawn-pair training and strength tests
+
+The pawn-pair head has eight clipped hidden units and supplements the bundled
+HalfKP network. Its training examples are in `networks/training/pawn-pairs.jsonl`.
+The teacher was Stockfish 19 at depth 8, with 1,200-node self-play used to
+generate positions. The baseline scores came from the bundled HalfKP evaluator.
+The dataset is small and the validation improvement is slight. Match results
+are recorded in [the Elo report](reports/elo/2026-12.md).
+
+```sh
+python3 -m pip install numpy python-chess
+python3 tools/nnue_pairs_generate.py --teacher /path/to/stockfish --seger build/seger --out pairs.jsonl
+python3 tools/nnue_pairs_train.py --data networks/training/pawn-pairs.jsonl --out /tmp/pawn-pairs.bin
+python3 tools/elo_gate.py --a build/seger --b /path/to/reference/seger --games 200 --openings tools/paired_openings.txt
+```
+
+The gate uses complete colour pairs and an approximate fixed-sample 95%
+interval. Exit codes are 0 for pass, 1 for fail and 2 for inconclusive.
+A timed-out match is inconclusive. Use a larger sample to resolve small gains.

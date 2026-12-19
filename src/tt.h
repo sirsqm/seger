@@ -2,6 +2,8 @@
 
 #include <cstdint>
 #include <vector>
+#include <array>
+#include <mutex>
 
 #include "types.h"
 
@@ -33,6 +35,9 @@ public:
 
     void clear();
 
+    // Change only while all searches are stopped.
+    void setShared(bool shared) { shared_ = shared; }
+
     // Stores into the bucket's slot for this key, or into the shallower of the
     // bucket's two slots. A deeper entry for another position is not evicted by
     // a shallower one, so the depth-0 entries quiescence writes every capture
@@ -56,6 +61,8 @@ private:
     std::vector<TTEntry> entries_;
     size_t mask_ = 0;
     uint8_t generation_ = 0;
+    bool shared_ = false;
+    mutable std::array<std::mutex, 1024> locks_;
 };
 
 }  // namespace seger

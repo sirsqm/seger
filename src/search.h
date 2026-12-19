@@ -1,10 +1,12 @@
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <ostream>
 #include <vector>
+#include <memory>
 
 #include "position.h"
 #include "tt.h"
@@ -40,8 +42,9 @@ struct SearchLimits {
 
 class Search {
 public:
-    explicit Search(Position& pos)
-        : pos_(pos),
+    explicit Search(Position& pos, TranspositionTable* shared = nullptr)
+        : pos_(pos), ownedTT_(shared ? nullptr : std::make_unique<TranspositionTable>()),
+          table_(shared ? shared : ownedTT_.get()),
           contHist_((size_t)PIECE_NB * 64 * PIECE_NB * 64, 0),
           contHist2_((size_t)PIECE_NB * 64 * PIECE_NB * 64, 0) {}
 
@@ -57,10 +60,12 @@ public:
     // Requests that an in-progress search stop as soon as possible.
     void stop() { stopRequested_.store(true); }
 
-    TranspositionTable& tt() { return tt_; }
+    TranspositionTable& tt() { return *table_; }
+    void setThreads(int n) { threads_ = n < 1 ? 1 : n > 32 ? 32 : n; }
+    void setSearchTuning(bool enabled) { searchTuning_ = enabled; }
     uint64_t lastNodes() const { return nodes_; }
     void setTTEnabled(bool on) { ttEnabled_ = on; }
-    void clearTT() { tt_.clear(); }
+    void clearTT() { tt().clear(); }
 
 private:
     Position& pos_;
@@ -75,12 +80,21 @@ private:
 
     uint64_t nodes_ = 0;
 
-    TranspositionTable tt_;
+    std::unique_ptr<TranspositionTable> ownedTT_;
+    TranspositionTable* table_;
+    int threads_ = 1;
+    bool searchTuning_ = false;
+    int workerId_ = 0;
     bool ttEnabled_ = true;
 
     // Move-ordering heuristics.
     Move killers_[MAX_PLY][2];
     int history_[PIECE_NB][BOARD_SIZE];
+    int butterfly_[2][64][64]{};
+    static constexpr int CorrectionSize = 16384;
+    int correction_[2][CorrectionSize]{};
+    int correctionIndex() const;
+
 
     // Capture history: MVV-LVA ranks every capture of the same victim by the
     // value of the attacker and nothing else, so among equal-value captures it
@@ -145,6 +159,8 @@ private:
     // entry on demand, so a node that cuts off on its first move never pays for
     // ordering the rest.
     std::vector<std::pair<int, Move>> rankedScratch_[MAX_PLY];
+    std::vector<std::pair<int, Move>> stageScratch_[MAX_PLY];
+    std::array<int, 4> stageEnd_[MAX_PLY]{};
 
     // Per-ply move list, reused across nodes. Each ply owns one buffer so a
     // node's list survives the recursive child calls that run while it is
@@ -153,7 +169,8 @@ private:
     // pay on every interior and every capture node.
     std::vector<Move> moveScratch_[MAX_PLY];
 
-    int search(int depth, int alpha, int beta, int ply, bool canNull);
+    Move thinkSingle(const SearchLimits& limits, bool resetStop);
+    int search(int depth, int alpha, int beta, int ply, bool canNull, Move excluded = MOVE_NONE);
     int quiescence(int alpha, int beta, int ply);
 
     bool timeUp();

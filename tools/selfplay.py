@@ -19,6 +19,7 @@ large differences. Treat a +20 game scoreline as noise and run more games.
 
 import argparse
 import itertools
+import json
 import math
 from pathlib import Path
 import statistics
@@ -77,13 +78,20 @@ def play_game(engine_a, engine_b, opening, limit, a_is_white, max_plies):
     return 0.5  # draw, stalemate, or adjudicated by the ply cap
 
 
+def configure_feature(engine, name, value):
+    if value is not None:
+        if name not in engine.options:
+            raise ValueError(f"engine does not support {name}")
+        engine.configure({name: value == "true"})
+
+
 def _play_one(job):
     """Worker for a parallel match: play a single game in its own process.
 
     Each worker starts its own pair of engine processes, so the games are fully
     independent and can run across cores.
     """
-    index, a_path, b_path, opening, depth, movetime, hash_mb, a_is_white, max_plies = job
+    index, a_path, b_path, opening, depth, movetime, hash_mb, a_is_white, max_plies, tuning_a, tuning_b, pairs_a, pairs_b = job
     limit = (chess.engine.Limit(time=movetime) if movetime > 0
              else chess.engine.Limit(depth=depth))
     engine_a = chess.engine.SimpleEngine.popen_uci([a_path])
@@ -94,6 +102,10 @@ def _play_one(job):
                 e.configure({"Hash": hash_mb})
             except chess.engine.EngineError:
                 pass
+        configure_feature(engine_a, "SearchTuning", tuning_a)
+        configure_feature(engine_b, "SearchTuning", tuning_b)
+        configure_feature(engine_a, "PawnPairs", pairs_a)
+        configure_feature(engine_b, "PawnPairs", pairs_b)
         result = play_game(engine_a, engine_b, opening, limit, a_is_white, max_plies)
     finally:
         engine_a.quit()
@@ -113,7 +125,8 @@ def _ordered_jobs(args, openings):
                   f"{args.max_seconds:.0f} reached", flush=True)
             break
         yield (i, (i, args.a, args.b, openings[i // 2], args.depth, args.movetime,
-                   args.hash, i % 2 == 0, args.max_plies))
+                   args.hash, i % 2 == 0, args.max_plies, args.a_tuning, args.b_tuning,
+                   args.a_pairs, args.b_pairs))
 
 
 def main() -> int:
@@ -136,6 +149,11 @@ def main() -> int:
                     help="stop after this many wall-clock seconds (0 = no limit). "
                          "The partial score over finished games is still reported, "
                          "so an automation never hangs on a long match.")
+    ap.add_argument("--a-tuning", choices=("true", "false"), help="set candidate SearchTuning")
+    ap.add_argument("--b-tuning", choices=("true", "false"), help="set reference SearchTuning")
+    ap.add_argument("--a-pairs", choices=("true", "false"), help="set candidate PawnPairs")
+    ap.add_argument("--b-pairs", choices=("true", "false"), help="set reference PawnPairs")
+    ap.add_argument("--json", type=Path, help="write completed game scores and pair statistics")
     args = ap.parse_args()
     args._start = time.monotonic()
 
@@ -208,6 +226,10 @@ def main() -> int:
                 e.configure({"Hash": args.hash})
             except chess.engine.EngineError:
                 pass
+        configure_feature(engine_a, "SearchTuning", args.a_tuning)
+        configure_feature(engine_b, "SearchTuning", args.b_tuning)
+        configure_feature(engine_a, "PawnPairs", args.a_pairs)
+        configure_feature(engine_b, "PawnPairs", args.b_pairs)
         games_played = 0
         try:
             for i, _job in _ordered_jobs(args, openings):
@@ -250,6 +272,12 @@ def main() -> int:
         paired_margin = 1.96 * statistics.stdev(pairs) / math.sqrt(len(pairs))
         print(f"Paired openings: {len(pairs)}  score {statistics.mean(pairs):.3f} "
               f"(+/- {paired_margin:.3f} at 95%, normal approximation)")
+    if args.json:
+        args.json.write_text(json.dumps({
+            "games": games_played, "wins": wins, "draws": draws, "losses": losses,
+            "score": frac, "elo": elo_diff(frac, games_played),
+            "pairs": pairs, "results": results
+        }, indent=2) + "\n", encoding="utf-8")
     return 0
 
 

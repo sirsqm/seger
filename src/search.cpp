@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <thread>
 
 #include "eval.h"
 
@@ -100,6 +101,14 @@ bool Search::timeUp() {
     return false;
 }
 
+int Search::correctionIndex() const {
+    // Separate pawn structures by colour and mix their high and low bits.
+    const uint64_t pawns = pos_.pieceBB(PAWN);
+    uint64_t x = (pawns & pos_.colorBB(WHITE)) * 0x9e3779b97f4a7c15ULL;
+    x ^= (pawns & pos_.colorBB(BLACK)) * 0xbf58476d1ce4e5b9ULL;
+    return int((x ^ (x >> 32)) & (CorrectionSize - 1));
+}
+
 void Search::rankMoves(const std::vector<Move>& moves, const Move& ttMove, int ply) {
     // Both killers must outrank every history score (capped at HISTORY_MAX =
     // 16384), otherwise the second killer is ordered behind ordinary quiet
@@ -134,6 +143,8 @@ void Search::rankMoves(const std::vector<Move>& moves, const Move& ttMove, int p
             else {
                 const Piece pc = pos_.pieceOn(m.from);
                 r = history_[pc][m.to];
+                if (searchTuning_)
+                    r += butterfly_[pos_.sideToMove()][bitIndexOf(m.from)][bitIndexOf(m.to)] / 2;
                 // Add the pair's own evidence when this node has a predecessor.
                 // Both tables are capped at HISTORY_MAX, so the sum stays well
                 // below the killer band above.
@@ -147,6 +158,24 @@ void Search::rankMoves(const std::vector<Move>& moves, const Move& ttMove, int p
         }
         ranked[i] = {r, m};
     }
+    // Group the already-scored moves into TT, captures, replies and quiets.
+    // Selection within a stage remains lazy, so a cutoff never sorts later stages.
+    auto stage = [](int score) {
+        return score >= 1'000'000 ? 0 : score >= 500'000 ? 1 :
+               score >= 250'000 ? 2 : 3;
+    };
+    int counts[4] = {};
+    for (const auto& item : ranked) ++counts[stage(item.first)];
+    auto& ends = stageEnd_[ply];
+    int offsets[4] = {};
+    for (int k = 0, total = 0; k < 4; ++k) {
+        offsets[k] = total;
+        ends[k] = total += counts[k];
+    }
+    auto& grouped = stageScratch_[ply];
+    grouped.resize(n);
+    for (const auto& item : ranked) grouped[offsets[stage(item.first)]++] = item;
+    ranked.swap(grouped);
 }
 
 int Search::quiescence(int alpha, int beta, int ply) {
@@ -175,7 +204,7 @@ int Search::quiescence(int alpha, int beta, int ply) {
     // for this capture-only node, and a deeper one from the main search is too.
     Move ttMove = MOVE_NONE;
     if (ttEnabled_) {
-        if (const TTEntry* e = tt_.probe(pos_.key())) {
+        if (const TTEntry* e = tt().probe(pos_.key())) {
             if (!e->move.isNone()) ttMove = e->move;
             int s = scoreFromTT(e->score, ply);
             if (e->bound == BOUND_EXACT ||
@@ -204,7 +233,9 @@ int Search::quiescence(int alpha, int beta, int ply) {
         // after an early cutoff is the point: a node that fails high on its
         // first move never pays for ordering the moves it never searches.
         size_t best = idx;
-        for (size_t j = idx + 1; j < n; ++j)
+        size_t stageEnd = n;
+        for (int end : stageEnd_[ply]) if ((size_t)end > idx) { stageEnd = end; break; }
+        for (size_t j = idx + 1; j < stageEnd; ++j)
             if (ranked[j].first > ranked[best].first) best = j;
         if (best != idx) {
             const std::pair<int, Move> chosen = ranked[best];
@@ -261,12 +292,12 @@ int Search::quiescence(int alpha, int beta, int ply) {
         BoundType bound = BOUND_EXACT;
         if (alpha <= alphaOrig) bound = BOUND_UPPER;
         else if (alpha >= beta) bound = BOUND_LOWER;
-        tt_.store(pos_.key(), scoreToTT(alpha, ply), QS_TT_DEPTH, bound, bestMove);
+        tt().store(pos_.key(), scoreToTT(alpha, ply), QS_TT_DEPTH, bound, bestMove);
     }
     return alpha;
 }
 
-int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
+int Search::search(int depth, int alpha, int beta, int ply, bool canNull, Move excluded) {
     // Draw by repetition, the fifty-move rule, or insufficient material.
     if (ply > 0) {
         if (pos_.fiftyMove() >= 100) return DRAW;
@@ -288,9 +319,9 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
     // --- Transposition table probe ------------------------------------------
     Move ttMove = MOVE_NONE;
     if (ttEnabled_) {
-        if (const TTEntry* e = tt_.probe(pos_.key())) {
+        if (const TTEntry* e = tt().probe(pos_.key())) {
             if (!e->move.isNone()) ttMove = e->move;
-            if (e->depth >= depth) {
+            if (excluded.isNone() && e->depth >= depth) {
                 int s = scoreFromTT(e->score, ply);
                 if (e->bound == BOUND_EXACT ||
                     (e->bound == BOUND_LOWER && s >= beta) ||
@@ -301,7 +332,12 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
         }
     }
 
-    const int staticEval = inCheck ? -INF : evaluate(pos_);
+    const int rawEval = inCheck ? -INF : evaluate(pos_);
+    const int ci = searchTuning_ ? correctionIndex() : 0;
+    const Color side = pos_.sideToMove();
+    const int staticEval = inCheck ? -INF :
+        std::clamp(rawEval + (searchTuning_ ? correction_[side][ci] / 256 : 0),
+                   -MATE_IN_MAX_PLY + 1, MATE_IN_MAX_PLY - 1);
     evalStack_[ply] = staticEval;
     // "Improving": this node's static eval is higher than the one two plies
     // back (same side to move), so our position is getting better and the
@@ -314,7 +350,7 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
     // If we are ahead of beta by more than the material that could plausibly be
     // lost in `depth` plies, assume the cutoff. The margin is deliberately tight
     // so only genuinely hopeless nodes are pruned.
-    if (!inCheck && depth <= 5 && !isMateScore(alpha) && !isMateScore(beta) &&
+    if (excluded.isNone() && !inCheck && depth <= 5 && !isMateScore(alpha) && !isMateScore(beta) &&
         pos_.hasNonPawnMaterial(pos_.sideToMove())) {
         const int margin = improving ? 70 : 90;
         if (staticEval - margin * depth >= beta) return staticEval;
@@ -323,7 +359,7 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
     // --- Null-move pruning ---------------------------------------------------
     // Skip when in check, in a pawn-only ending (zugzwang), or when disallowed
     // by a preceding null move.
-    if (canNull && !inCheck && depth >= 3 && pos_.hasNonPawnMaterial(pos_.sideToMove())) {
+    if (excluded.isNone() && canNull && !inCheck && depth >= 3 && pos_.hasNonPawnMaterial(pos_.sideToMove())) {
         int eval = staticEval;
         if (eval >= beta) {
             // A null move is a more reliable cutoff when the node is not
@@ -366,12 +402,32 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
     // Past the cheap cutoffs, if there is still no table move to order by, run
     // a shallower search to find one and leave it in the table, so the real
     // search does not start from board order.
-    if (ttMove.isNone() && depth >= 4) {
+    if (excluded.isNone() && ttMove.isNone() && depth >= 4) {
         search(depth - 2, alpha, beta, ply, canNull);
         if (stopped_) return alpha;
         if (ttEnabled_) {
-            if (const TTEntry* e = tt_.probe(pos_.key()))
+            if (const TTEntry* e = tt().probe(pos_.key()))
                 if (!e->move.isNone()) ttMove = e->move;
+        }
+    }
+
+    // Verify a strong table move against all alternatives before extending it.
+    // Excluded searches never use ordinary TT cutoffs or store their result.
+    int singularExtension = 0;
+    if (searchTuning_ && excluded.isNone() && ply > 0 && !inCheck && depth >= 7 &&
+        !ttMove.isNone() && ttEnabled_) {
+        const TTEntry* e = tt().probe(pos_.key());
+        if (e && e->depth >= depth - 3 &&
+            (e->bound == BOUND_LOWER || e->bound == BOUND_EXACT)) {
+            const int ttScore = scoreFromTT(e->score, ply);
+            if (!isMateScore(ttScore)) {
+                const int singularBeta = ttScore - 2 * depth;
+                const int alternatives = search((depth - 1) / 2, singularBeta - 1,
+                                                singularBeta, ply, false, ttMove);
+                if (stopped_) return alpha;
+                if (alternatives < singularBeta) singularExtension = 1;
+                evalStack_[ply] = staticEval;
+            }
         }
     }
 
@@ -391,14 +447,17 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
         // Best remaining entry to the front; see quiescence for why this shifts
         // rather than swaps, and why it is lazy rather than an up-front sort.
         size_t best = idx;
-        for (size_t j = idx + 1; j < n; ++j)
+        size_t stageEnd = n;
+        for (int end : stageEnd_[ply]) if ((size_t)end > idx) { stageEnd = end; break; }
+        for (size_t j = idx + 1; j < stageEnd; ++j)
             if (ranked[j].first > ranked[best].first) best = j;
         if (best != idx) {
             const std::pair<int, Move> chosen = ranked[best];
             for (size_t j = best; j > idx; --j) ranked[j] = ranked[j - 1];
             ranked[idx] = chosen;
         }
-        const Move& m = ranked[idx].second;
+        const Move m = ranked[idx].second;
+        if (!excluded.isNone() && m == excluded) continue;
         // Classify the move *before* it is applied: after doMove the destination
         // holds the mover, so testing then would call every move a capture and
         // silently disable the killer/history updates below.
@@ -460,9 +519,10 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
         prevPiece_ = pos_.pieceOn(m.to);
         prevTo_ = m.to;
 
+        const int extension = m == ttMove ? singularExtension : 0;
         int score;
         if (moveCount == 0) {
-            score = -search(depth - 1, -beta, -alpha, ply + 1, true);
+            score = -search(depth - 1 + extension, -beta, -alpha, ply + 1, true);
         } else {
             // Late move reduction: with TT/killer/history ordering now working,
             // quiet moves late in the list are unlikely to be best, so scout
@@ -487,14 +547,17 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
                 // to be the one that matters; reduce it one ply deeper. The
                 // re-search below still catches the rare move that surprises us.
                 if (!improving) ++R;
+                // Strong history moves earn a shallower reduction.
+                if (searchTuning_ && ranked[idx].first > 6000) --R;
+                else if (searchTuning_ && ranked[idx].first < -6000) ++R;
                 if (R > depth - 2) R = depth - 2;
                 if (R < 0) R = 0;
             }
-            score = -search(depth - 1 - R, -alpha - 1, -alpha, ply + 1, true);
+            score = -search(depth - 1 + extension - R, -alpha - 1, -alpha, ply + 1, true);
             if (score > alpha && R > 0)
-                score = -search(depth - 1, -alpha - 1, -alpha, ply + 1, true);
+                score = -search(depth - 1 + extension, -alpha - 1, -alpha, ply + 1, true);
             if (score > alpha && score < beta)
-                score = -search(depth - 1, -beta, -alpha, ply + 1, true);
+                score = -search(depth - 1 + extension, -beta, -alpha, ply + 1, true);
         }
         pos_.undoMove(m);
         prevPiece_ = savedPrevPiece;
@@ -522,6 +585,8 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
                 const Piece pc = pos_.pieceOn(m.from);
                 const int bonus = depth * depth;
                 history_[pc][m.to] = historyGravity(history_[pc][m.to], bonus, HISTORY_MAX);
+                int& bh = butterfly_[side][bitIndexOf(m.from)][bitIndexOf(m.to)];
+                if (searchTuning_) bh = historyGravity(bh, bonus, HISTORY_MAX);
                 if (prevPiece_ != NO_PIECE) {
                     int& ch = contHist_[contIndex(prevPiece_, prevTo_, pc, m.to)];
                     ch = historyGravity(ch, bonus, HISTORY_MAX);
@@ -544,6 +609,8 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
             const Piece pc = pos_.pieceOn(m.from);
             const int malus = -depth * depth;
             history_[pc][m.to] = historyGravity(history_[pc][m.to], malus, HISTORY_MAX);
+            int& bh = butterfly_[side][bitIndexOf(m.from)][bitIndexOf(m.to)];
+            if (searchTuning_) bh = historyGravity(bh, malus, HISTORY_MAX);
             if (prevPiece_ != NO_PIECE) {
                 int& ch = contHist_[contIndex(prevPiece_, prevTo_, pc, m.to)];
                 ch = historyGravity(ch, malus, HISTORY_MAX);
@@ -560,28 +627,70 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull) {
     }
 
     if (!anyLegal) {
+        if (!excluded.isNone()) return alphaOrig;
         if (inCheck) return -MATE + ply;  // checkmate
         return DRAW;                      // stalemate
     }
 
+    // Learn the residual only from reliable bounds and quiet best moves.
+    if (searchTuning_ && !inCheck && excluded.isNone() && !isMateScore(bestScore) &&
+        (bestMove.isNone() || (pos_.pieceOn(bestMove.to) == NO_PIECE &&
+         !bestMove.hasFlag(MF_ENPASSANT) && bestMove.promotion == NO_PIECE_TYPE)) &&
+        ((bestScore > rawEval && bestScore < beta) ||
+         (bestScore >= beta && bestScore > rawEval) ||
+         (bestScore <= alphaOrig && bestScore < rawEval))) {
+        int& corr = correction_[side][ci];
+        const int bonus = std::clamp((bestScore - rawEval) * depth, -256, 256);
+        corr = historyGravity(corr, bonus, 16384);
+    }
+
     // --- Transposition table store ------------------------------------------
-    if (ttEnabled_ && !stopped_) {
+    if (ttEnabled_ && !stopped_ && excluded.isNone()) {
         BoundType bound = BOUND_EXACT;
         if (bestScore <= alphaOrig) bound = BOUND_UPPER;
         else if (bestScore >= beta) bound = BOUND_LOWER;
-        tt_.store(pos_.key(), scoreToTT(bestScore, ply), depth, bound, bestMove);
+        tt().store(pos_.key(), scoreToTT(bestScore, ply), depth, bound, bestMove);
     }
 
     return bestScore;
 }
 
 Move Search::think(const SearchLimits& limits, bool resetStop) {
+    if (resetStop) prepareSearch();
+    if (ttEnabled_) tt().newSearch();
+    // Fixed node limits remain exact and reproducible with a single worker.
+    if (threads_ == 1 || limits.nodes || !ttEnabled_)
+        return thinkSingle(limits, false);
+
+    tt().setShared(true);
+    std::vector<std::unique_ptr<Position>> positions;
+    std::vector<std::unique_ptr<Search>> helpers;
+    std::vector<std::thread> workers;
+    try {
+        for (int i = 1; i < threads_; ++i) {
+            positions.push_back(std::make_unique<Position>(pos_));
+            helpers.push_back(std::make_unique<Search>(*positions.back(), &tt()));
+            Search* helper = helpers.back().get();
+            helper->workerId_ = i;
+            helper->searchTuning_ = searchTuning_;
+            workers.emplace_back([helper, limits]() { helper->thinkSingle(limits, false); });
+        }
+    } catch (const std::exception&) {
+        // Continue with the workers that were successfully started.
+    }
+    Move result = thinkSingle(limits, false);
+    for (auto& helper : helpers) helper->stop();
+    for (auto& worker : workers) if (worker.joinable()) worker.join();
+    tt().setShared(false);
+    return result;
+}
+
+Move Search::thinkSingle(const SearchLimits& limits, bool resetStop) {
     start_ = std::chrono::steady_clock::now();
     stopped_ = false;
     if (resetStop) prepareSearch();
     nodes_ = 0;
     nodeLimit_ = limits.nodes;
-    if (ttEnabled_) tt_.newSearch();
 
     for (auto& mv : moveScratch_) mv.reserve(64);
     for (auto& rk : rankedScratch_) rk.reserve(64);
@@ -589,6 +698,8 @@ Move Search::think(const SearchLimits& limits, bool resetStop) {
     std::fill(evalStack_, evalStack_ + MAX_PLY, -INF);
     for (auto& row : history_) for (int& v : row) v = 0;
     for (auto& row : captHist_) for (int& v : row) v = 0;
+    for (auto& side : butterfly_) for (auto& row : side) for (int& v : row) v = 0;
+    for (auto& row : correction_) for (int& v : row) v = 0;
     std::fill(contHist_.begin(), contHist_.end(), 0);
     std::fill(contHist2_.begin(), contHist2_.end(), 0);
     for (auto& row : counterMove_) for (Move& mv : row) mv = MOVE_NONE;
@@ -634,6 +745,8 @@ Move Search::think(const SearchLimits& limits, bool resetStop) {
     std::vector<Move> rootMoves;
     rootMoves.reserve(64);
     pos_.generateLegalMoves(rootMoves);
+    if (workerId_ && !rootMoves.empty())
+        std::rotate(rootMoves.begin(), rootMoves.begin() + workerId_ % rootMoves.size(), rootMoves.end());
     if (rootMoves.empty()) return MOVE_NONE;
 
     Move best = rootMoves.front();
@@ -652,7 +765,7 @@ Move Search::think(const SearchLimits& limits, bool resetStop) {
         int bestScore = -INF;
         const Move ttRootMove = [&]() -> Move {
             uint64_t k = pos_.key();
-            const TTEntry* e = ttEnabled_ ? tt_.probe(k) : nullptr;
+            const TTEntry* e = ttEnabled_ ? tt().probe(k) : nullptr;
             return (e && !e->move.isNone()) ? e->move : MOVE_NONE;
         }();
         // The root is visited once per iteration, not once per node, so an
@@ -711,7 +824,7 @@ Move Search::think(const SearchLimits& limits, bool resetStop) {
         best = iterBest;
         prevScore = bestScore;
 
-        if (ttEnabled_) tt_.store(pos_.key(), scoreToTT(bestScore, 0), depth, BOUND_EXACT, best);
+        if (ttEnabled_) tt().store(pos_.key(), scoreToTT(bestScore, 0), depth, BOUND_EXACT, best);
 
         if (out_) {
             int64_t elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -726,7 +839,7 @@ Move Search::think(const SearchLimits& limits, bool resetStop) {
             uint64_t seen[64];
             int seenN = 0;
             for (int i = 1; i < depth && i < MAX_PLY; ++i) {
-                const TTEntry* e = ttEnabled_ ? tt_.probe(pos_.key()) : nullptr;
+                const TTEntry* e = ttEnabled_ ? tt().probe(pos_.key()) : nullptr;
                 if (!e || e->move.isNone()) break;
                 Move pm = e->move;
                 bool dup = false;

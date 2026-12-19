@@ -53,14 +53,18 @@ ENGINE := $(BUILD_DIR)/seger
 TEST_COMMON_SRCS := $(filter-out $(SRC_DIR)/main.cpp,$(ENGINE_SRCS))
 TEST_COMMON_OBJS := $(patsubst $(SRC_DIR)/%.cpp,$(BUILD_DIR)/%.o,$(TEST_COMMON_SRCS))
 
-TEST_BINS := $(BUILD_DIR)/perft_test $(BUILD_DIR)/position_test $(BUILD_DIR)/search_test $(BUILD_DIR)/uci_test $(BUILD_DIR)/eval_test
+TEST_BINS := $(BUILD_DIR)/perft_test $(BUILD_DIR)/position_test $(BUILD_DIR)/search_test $(BUILD_DIR)/uci_test $(BUILD_DIR)/eval_test $(BUILD_DIR)/nnue_test
 
 .PHONY: all test divide bench preflight verify serve clean
 
 all: $(ENGINE)
 
 $(BUILD_DIR):
+ifeq ($(OS),Windows_NT)
+	@powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path '$(BUILD_DIR)' | Out-Null"
+else
 	@mkdir -p $(BUILD_DIR)
+endif
 
 -include $(ENGINE_OBJS:.o=.d)
 
@@ -75,7 +79,14 @@ else
 	cp $< $@
 endif
 
-$(ENGINE): $(ENGINE_OBJS) | $(BUILD_DIR)/seger.nnue
+$(BUILD_DIR)/seger.pairs: networks/pawn-pairs.bin | $(BUILD_DIR)
+ifeq ($(OS),Windows_NT)
+	powershell -NoProfile -Command "Copy-Item -LiteralPath '$<' -Destination '$@' -Force"
+else
+	cp $< $@
+endif
+
+$(ENGINE): $(ENGINE_OBJS) | $(BUILD_DIR)/seger.nnue $(BUILD_DIR)/seger.pairs
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDFLAGS) $(LDLIBS)
 
 $(BUILD_DIR)/perft_test: $(TEST_DIR)/perft_test.cpp $(TEST_COMMON_OBJS) | $(BUILD_DIR)
@@ -91,6 +102,9 @@ $(BUILD_DIR)/uci_test: $(TEST_DIR)/uci_test.cpp $(TEST_COMMON_OBJS) | $(BUILD_DI
 	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) $< $(TEST_COMMON_OBJS) -o $@ $(LDFLAGS) $(LDLIBS)
 
 $(BUILD_DIR)/eval_test: $(TEST_DIR)/eval_test.cpp $(TEST_COMMON_OBJS) | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) $< $(TEST_COMMON_OBJS) -o $@ $(LDFLAGS) $(LDLIBS)
+
+$(BUILD_DIR)/nnue_test: $(TEST_DIR)/nnue_test.cpp $(TEST_COMMON_OBJS) | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) $< $(TEST_COMMON_OBJS) -o $@ $(LDFLAGS) $(LDLIBS)
 
 # Perft-divide helper: ./build/perft_divide "<fen>" <depth>
@@ -109,6 +123,8 @@ test: $(ENGINE) $(TEST_BINS)
 	@$(BUILD_DIR)/uci_test
 	@echo "== eval_test =="
 	@$(BUILD_DIR)/eval_test
+	@echo "== nnue_test =="
+	@$(BUILD_DIR)/nnue_test $(BUILD_DIR)/seger.nnue $(BUILD_DIR)/seger.pairs
 
 divide: $(BUILD_DIR)/perft_divide
 

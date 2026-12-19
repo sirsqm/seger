@@ -74,6 +74,26 @@ class UciIntegration(unittest.TestCase):
         self.send("go depth 999999")
         self.assertEqual(self.expect("bestmove "), "bestmove 0000")
 
+    def test_threads_stop_and_resize(self):
+        self.send("setoption name Threads value 4")
+        self.send("position startpos")
+        self.send("go infinite")
+        self.send("isready")
+        self.expect("readyok")
+        self.send("stop")
+        self.assertNotEqual(self.expect("bestmove ").split()[1], "0000")
+        self.send("setoption name Threads value 1")
+        self.send("go depth 3")
+        self.assertNotEqual(self.expect("bestmove ").split()[1], "0000")
+
+    def test_experimental_options(self):
+        for enabled in ("true", "false"):
+            self.send("setoption name PawnPairs value " + enabled)
+            self.send("setoption name SearchTuning value " + enabled)
+            self.send("position startpos")
+            self.send("go depth 4")
+            self.assertNotEqual(self.expect("bestmove ").split()[1], "0000")
+
     def test_quit_during_search(self):
         self.send("go depth 60")
         self.send("quit")

@@ -177,6 +177,20 @@ int main() {
               moveToString(best));
     }
 
+    {
+        Position pos;
+        pos.setStartpos();
+        Search search(pos);
+        search.setThreads(4);
+        std::ostringstream discard;
+        search.setInfoCallback(discard);
+        SearchLimits lim;
+        lim.useDepth = true;
+        lim.depth = 5;
+        Move best = search.think(lim);
+        check(pos.isLegalMove(best), "parallel search returns a legal move", moveToString(best));
+    }
+
     if (g_failures == 0) {
         printf("\nAll search tests passed.\n");
         return 0;

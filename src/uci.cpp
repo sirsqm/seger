@@ -152,6 +152,10 @@ void uciLoop(bool asynchronous) {
             out << "id name " << kEngineName << "\n";
             out << "id author " << kEngineAuthor << "\n";
             out << "option name Hash type spin default 64 min 1 max 4096\n";
+            out << "option name Threads type spin default 1 min 1 max 32\n";
+            out << "option name SearchTuning type check default false\n";
+            out << "option name PawnPairs type check default "
+                << (halfkp::pawnPairsEnabled() ? "true" : "false") << "\n";
             out << "uciok\n";
             out.flush();
         } else if (t[0] == "ucinewgame") {
@@ -160,6 +164,23 @@ void uciLoop(bool asynchronous) {
         } else if (t[0] == "setoption") {
             // setoption name Hash value 64
             for (size_t i = 1; i + 1 < t.size(); ++i) {
+                if (t[i] == "name" && t[i + 1] == "PawnPairs" && i + 3 < t.size() &&
+                    t[i + 2] == "value" && (t[i + 3] == "true" || t[i + 3] == "false")) {
+                    search.clearTT();
+                    if (!halfkp::setPawnPairsEnabled(t[i + 3] == "true"))
+                        out << "info string PawnPairs head is unavailable\n" << std::flush;
+                }
+                if (t[i] == "name" && t[i + 1] == "SearchTuning" && i + 3 < t.size() &&
+                    t[i + 2] == "value" && (t[i + 3] == "true" || t[i + 3] == "false")) {
+                    search.setSearchTuning(t[i + 3] == "true");
+                    search.clearTT();
+                }
+                if (t[i] == "name" && t[i + 1] == "Threads" && i + 3 < t.size() &&
+                    t[i + 2] == "value") {
+                    uint64_t n = 0;
+                    if (parseUnsigned(t[i + 3], n) && n >= 1 && n <= 32)
+                        search.setThreads((int)n);
+                }
                 if (t[i] == "name" && t[i + 1] == "Hash" && i + 3 < t.size() &&
                     t[i + 2] == "value") {
                     uint64_t mb = 0;

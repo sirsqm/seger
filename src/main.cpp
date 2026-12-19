@@ -22,6 +22,19 @@ int main(int argc, char** argv) {
             std::cerr << "HalfKP: " << error << "\n";
             return 1;
         }
+        // A custom HalfKP net can supply its matching head explicitly.
+        const char* pairsPath = std::getenv("SEGER_PAIRS");
+        std::string defaultPairs = (std::filesystem::path(argv[0]).parent_path() / "seger.pairs").string();
+        if (!std::getenv("SEGER_NO_PAIRS") &&
+            (pairsPath || (!halfPath && std::filesystem::exists(defaultPairs)))) {
+            if (!seger::halfkp::loadPawnPairs(pairsPath ? pairsPath : defaultPairs, error)) {
+                std::cerr << "Pawn pairs: " << error << "\n";
+                return 1;
+            }
+            // The new head remains opt-in until matches establish a gain.
+            if (!pairsPath && !std::getenv("SEGER_ENABLE_PAIRS"))
+                seger::halfkp::setPawnPairsEnabled(false);
+        }
     } else if (!classical && smallPath) {
         std::string error;
         if (!seger::nnue::load(smallPath, error)) {
