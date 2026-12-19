@@ -20,6 +20,7 @@ large differences. Treat a +20 game scoreline as noise and run more games.
 import argparse
 import itertools
 import math
+from pathlib import Path
 import statistics
 import multiprocessing
 import sys
@@ -126,6 +127,7 @@ def main() -> int:
                     help="seconds per move (overrides --depth)")
     ap.add_argument("--hash", type=int, default=32, help="TT size in MB per engine")
     ap.add_argument("--max-plies", type=int, default=400)
+    ap.add_argument("--openings", type=Path, help="file of space-separated UCI opening moves")
     ap.add_argument("--opening-offset", type=int, default=0,
                     help="rotate the opening list by this many entries")
     ap.add_argument("--parallel", type=int, default=1,
@@ -142,8 +144,21 @@ def main() -> int:
     else:
         limit = chess.engine.Limit(depth=args.depth)
 
+    suite = OPENINGS
+    if args.openings:
+        suite = [line.split() for line in args.openings.read_text(encoding="utf-8-sig").splitlines()
+                 if line.strip() and not line.lstrip().startswith("#")]
+        if not suite:
+            ap.error("opening file is empty")
+        for opening in suite:
+            board = chess.Board()
+            try:
+                for move in opening:
+                    board.push_uci(move)
+            except ValueError as exc:
+                ap.error(f"invalid opening: {exc}")
     openings = list(itertools.islice(
-        itertools.cycle(OPENINGS), args.opening_offset, args.opening_offset + args.games))
+        itertools.cycle(suite), args.opening_offset, args.opening_offset + (args.games + 1) // 2))
 
     score = 0.0
     wins = losses = draws = 0

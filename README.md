@@ -9,8 +9,8 @@ configurable depth, node count, or time limit.
 ## Features
 
 - Complete legal move generation: castling, en passant, and promotions.
-- Static evaluation with material values and piece-square tables, plus a
-  king table that switches to an endgame version when the board opens up.
+- Incremental HalfKP neural evaluation with a bundled CC0 Stockfish 13 network.
+- A classical evaluator with tapered piece-square tables remains available.
 - Negamax search with alpha-beta pruning, principal-variation search, an
   aspiration window, killer/history/MVV-LVA move ordering, a transposition
   table, null-move pruning, late-move reductions, and check extensions.
@@ -60,6 +60,31 @@ python3 tools/preflight.py --selfplay # also a capped A/B match
 
 Each step is killed if it overruns, and the script exits nonzero on failure or
 timeout, so a slow build or a runaway search cannot hold a run past its budget.
+
+## Neural evaluation
+
+The build copies the bundled network to `build/seger.nnue`. Seger loads it
+from beside the executable by default. See [network attribution](networks/README.md)
+for its source, checksum and license.
+
+Set `SEGER_CLASSICAL=1` to use the original evaluator. Set
+`SEGER_HALFKP=/path/to/network.nnue` to select another compatible
+HalfKP 256x2-32-32 network. The optional AVX2 implementation is selected
+at runtime where supported. Set `SEGER_DISABLE_AVX2=1` for scalar inference.
+
+The small experimental network can be trained independently. It performed
+poorly in the initial match and is disabled by default.
+
+```sh
+python3 -m pip install numpy python-chess
+python3 tools/nnue_generate.py --teacher /path/to/stockfish --out /tmp/seger-data
+python3 tools/nnue_train.py --data /tmp/seger-data --out /tmp/seger-small.nnue
+# Set SEGER_NNUE to the exported file to test the experimental evaluator.
+```
+
+Generate diverse opening pairs and compare builds with
+`tools/selfplay.py --openings tools/paired_openings.txt`. The bundled
+opening suite was generated with `tools/generate_openings.py`.
 
 ## Additional checks
 

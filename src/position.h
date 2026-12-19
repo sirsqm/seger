@@ -6,6 +6,8 @@
 #include <vector>
 
 #include "types.h"
+#include "nnue.h"
+#include "halfkp.h"
 
 namespace seger {
 
@@ -44,6 +46,8 @@ public:
     int fiftyMove() const { return fifty_; }
     int fullMoves() const { return fullmove_; }
     uint64_t key() const { return key_; }
+    halfkp::State& halfkpState() const { return halfkp_; }
+    const nnue::Accumulator& nnueAccumulator() const { return nnueAcc_; }
 
     int kingSquare(Color c) const { return kingSq_[c]; }
     bool isInCheck(Color c) const;
@@ -109,6 +113,8 @@ public:
 private:
     bool parseFen(const std::string& fen);
     std::array<Piece, BOARD_SIZE> board_;
+    nnue::Accumulator nnueAcc_{};
+    mutable halfkp::State halfkp_{};
     Color side_;
     int castling_;
     int ep_;

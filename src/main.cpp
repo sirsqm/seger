@@ -1,4 +1,7 @@
 #include <iostream>
+#include <cstdlib>
+#include <filesystem>
+#include "nnue.h"
 #include <string>
 
 #include "bench.h"
@@ -9,6 +12,23 @@
 
 int main(int argc, char** argv) {
     seger::zobrist::init();
+    const char* halfPath = std::getenv("SEGER_HALFKP");
+    const char* smallPath = std::getenv("SEGER_NNUE");
+    const bool classical = std::getenv("SEGER_CLASSICAL") != nullptr;
+    std::string defaultPath = (std::filesystem::path(argv[0]).parent_path() / "seger.nnue").string();
+    if (!classical && (halfPath || (!smallPath && std::filesystem::exists(defaultPath)))) {
+        std::string error;
+        if (!seger::halfkp::load(halfPath ? halfPath : defaultPath, error)) {
+            std::cerr << "HalfKP: " << error << "\n";
+            return 1;
+        }
+    } else if (!classical && smallPath) {
+        std::string error;
+        if (!seger::nnue::load(smallPath, error)) {
+            std::cerr << "NNUE: " << error << "\n";
+            return 1;
+        }
+    }
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];

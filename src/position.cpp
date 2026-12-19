@@ -93,6 +93,7 @@ Position::Position() : side_(WHITE), castling_(NO_CASTLING), ep_(SQ_NONE),
                        fifty_(0), fullmove_(1), key_(0), occupied_(0),
                        nonPawn_(0), castlingKey_(0), epKey_(0) {
     board_.fill(NO_PIECE);
+    if (nnue::enabled()) nnue::reset(nnueAcc_);
     byColor_[WHITE] = byColor_[BLACK] = 0;
     bishopQueen_[WHITE] = bishopQueen_[BLACK] = 0;
     rookQueen_[WHITE] = rookQueen_[BLACK] = 0;
@@ -111,6 +112,8 @@ void Position::putPiece(Piece p, int sq) {
     if (typeOf(p) == BISHOP || typeOf(p) == QUEEN) bishopQueen_[colorOf(p)] |= bit;
     if (typeOf(p) == ROOK || typeOf(p) == QUEEN) rookQueen_[colorOf(p)] |= bit;
     key_ ^= zobrist::psq[p][sq];
+    if (nnue::enabled()) nnue::update(nnueAcc_, p, sq, 1);
+    if (halfkp::enabled()) halfkp::change(halfkp_, p, sq, 1, kingSq_);
     if (typeOf(p) == KING) kingSq_[colorOf(p)] = sq;
 }
 
@@ -125,6 +128,8 @@ void Position::removePiece(int sq) {
     bishopQueen_[colorOf(p)] &= ~bit;
     rookQueen_[colorOf(p)] &= ~bit;
     key_ ^= zobrist::psq[p][sq];
+    if (nnue::enabled()) nnue::update(nnueAcc_, p, sq, -1);
+    if (halfkp::enabled()) halfkp::change(halfkp_, p, sq, -1, kingSq_);
     board_[sq] = NO_PIECE;
 }
 

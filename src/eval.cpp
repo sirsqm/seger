@@ -345,6 +345,8 @@ inline uint64_t slidingAttacks(const Position& pos, int sq, PieceType pt) {
 }  // namespace
 
 int evaluate(const Position& pos) {
+    if (halfkp::enabled()) return halfkp::evaluate(pos);
+    if (nnue::enabled()) return nnue::evaluate(pos.nnueAccumulator(), pos.sideToMove());
     const Color us = pos.sideToMove();
     const Color them = ~us;
 

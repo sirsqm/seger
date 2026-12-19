@@ -22,6 +22,8 @@ jobs:
         run: |
           python3 -m pip install python-chess
           python3 tests/web_api_test.py
+          python3 tests/halfkp_test.py
+          python3 tests/nnue_test.py
       - name: Benchmark
         run: |
           make bench

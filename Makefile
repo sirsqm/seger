@@ -67,7 +67,15 @@ $(BUILD_DIR):
 $(BUILD_DIR)/%.o: $(SRC_DIR)/%.cpp | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) $(DEPFLAGS) -I$(SRC_DIR) -c $< -o $@
 
-$(ENGINE): $(ENGINE_OBJS)
+# Keep the network beside the executable so it can be launched from any directory.
+$(BUILD_DIR)/seger.nnue: networks/nn-62ef826d1a6d.nnue | $(BUILD_DIR)
+ifeq ($(OS),Windows_NT)
+	powershell -NoProfile -Command "Copy-Item -LiteralPath '$<' -Destination '$@' -Force"
+else
+	cp $< $@
+endif
+
+$(ENGINE): $(ENGINE_OBJS) | $(BUILD_DIR)/seger.nnue
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDFLAGS) $(LDLIBS)
 
 $(BUILD_DIR)/perft_test: $(TEST_DIR)/perft_test.cpp $(TEST_COMMON_OBJS) | $(BUILD_DIR)
