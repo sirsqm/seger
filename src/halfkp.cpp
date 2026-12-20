@@ -138,6 +138,25 @@ void affine(const Layer& layer, const uint8_t* input, int32_t* output) {
 void activate(const int32_t* in, uint8_t* out) {
     for (int i = 0; i < 32; ++i) out[i] = uint8_t(std::clamp(in[i] >> 6, 0, 127));
 }
+
+// Convert one accumulator into the [0,127] bytes the first int8 layer consumes.
+// This runs for both perspectives on every evaluation; the scalar clamp is 512
+// loads, compares and stores, while the packed SSE2 form does the same in 64
+// steps (max/min on 8 int16 lanes, then one saturating pack to bytes).
+void clampCopy(const int16_t* src, uint8_t* dst) {
+#if defined(__SSE2__)
+    const __m128i zero = _mm_setzero_si128();
+    const __m128i hi = _mm_set1_epi16(127);
+    for (int i = 0; i < H; i += 8) {
+        __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + i));
+        v = _mm_max_epi16(v, zero);
+        v = _mm_min_epi16(v, hi);
+        _mm_storel_epi64(reinterpret_cast<__m128i*>(dst + i), _mm_packus_epi16(v, v));
+    }
+#else
+    for (int i = 0; i < H; ++i) dst[i] = uint8_t(std::clamp(int(src[i]), 0, 127));
+#endif
+}
 }  // namespace
 
 bool load(const std::string& path, std::string& error) {
@@ -261,7 +280,7 @@ int evaluate(const Position& pos) {
     uint8_t input[512], h1[32], h2[32];
     for (int p = 0; p < 2; ++p) {
         Color c = p ? ~pos.sideToMove() : pos.sideToMove();
-        for (int i = 0; i < H; ++i) input[p * H + i] = uint8_t(std::clamp(int(state.values[c][i]), 0, 127));
+        clampCopy(state.values[c].data(), input + p * H);
     }
     int32_t sums[32], result;
     affine(net.first, input, sums);

@@ -548,8 +548,8 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull, Move e
                 // re-search below still catches the rare move that surprises us.
                 if (!improving) ++R;
                 // Strong history moves earn a shallower reduction.
-                if (searchTuning_ && ranked[idx].first > 6000) --R;
-                else if (searchTuning_ && ranked[idx].first < -6000) ++R;
+                if (ranked[idx].first > 6000) --R;
+                else if (ranked[idx].first < -6000) ++R;
                 if (R > depth - 2) R = depth - 2;
                 if (R < 0) R = 0;
             }

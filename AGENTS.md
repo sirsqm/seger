@@ -1342,3 +1342,40 @@ depth-5 A/B against the pre-change binary scored **0.700 (38 W, 8 D, 14 L,
 about +147 Elo, +/- 85 at 95%)**, well above the 0.55 keep threshold. Treat the
 Elo figure as rough (small deterministic-opening sample), but the node count is
 deterministic and the change is kept.
+
+## 2026-12-20: history-weighted LMR and packed NNUE clamp (kept, speed)
+
+Two speed changes, both of which leave the evaluation identical:
+
+1. **The history-weighted LMR adjustment is now always on** (`src/search.cpp`).
+   The code already had `ranked[idx].first > 6000 -> R--` / `< -6000 -> R++`
+   behind the off-by-default `SearchTuning` option; only this piece is enabled
+   now (correction history, butterfly history and singular extensions stay
+   off, since the 2026-12-19 report measured those as a regression). A quiet
+   move the ordering already trusts is scouted a ply deeper; one it distrusts
+   is reduced a ply more, with the existing re-search still catching surprises.
+2. **The HalfKP accumulator clamp is packed** (`src/halfkp.cpp`). Converting
+   each of the two 256-entry int16 accumulators to the `[0,127]` bytes the
+   first int8 layer consumes was a 512-element scalar `std::clamp` loop; it is
+   now a `clampCopy` helper using SSE2 `max/min/packuswb`, eight values at a
+   time, with the scalar loop as the non-x86 fallback.
+
+Files touched: `src/search.cpp`, `src/halfkp.cpp`.
+
+Measured: `python3 tools/preflight.py` PASS (build, `make test`, bench). Bench
+node counts are deterministic and identical to the pre-change build at depth 9
+before the LMR piece (313,876 both ways), confirming the clamp is exact; with
+the LMR piece depth-9 bench is 310,151 nodes. At depth 13 the LMR saving
+compounds: **2,494,615 -> 1,997,650 nodes (-19.9%)**, and interleaved pinned
+runs (`taskset -c 0`) took **2978 ms -> 2509 ms, about 16% faster** at the same
+fixed depth. A 60-game depth-5 A/B against the pre-change binary (built from
+the parent commit) scored **0.500 (23 W, 14 D, 23 L)**: neutral at fixed depth,
+which is what a same-tree depth reduction should be; the gain is the extra
+depth the saved nodes buy at a fixed time control.
+
+Note: the reference binary must sit in a directory that also contains
+`seger.nnue` (or have `SEGER_HALFKP` set), otherwise it silently falls back to
+the classical evaluator and the node counts are not comparable. Also tried and
+reverted: an AVX-512 VNNI (`_mm512_dpbusd_epi32`) kernel for the 512-wide first
+layer. It produced bit-identical results but ran ~6% slower on this machine
+(AVX-512 downclocking), so the AVX2 `maddubs` kernel stays.
