@@ -94,9 +94,26 @@ int indexFor(Piece piece, int square, int king, Color perspective) {
 // entry accumulators, so this is the hottest loop in the search. SSE2 does
 // eight int16 lanes at a time; the modular wrap-around is the same as the
 // scalar int16_t arithmetic it replaces.
+#ifdef SEGER_AVX2
+__attribute__((target("avx2")))
+void addAvx2(int16_t* dst, const int16_t* row, int sign) {
+    for (int j = 0; j < H; j += 16) {
+        const __m256i t = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(dst + j));
+        const __m256i r = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(row + j));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + j),
+                            sign > 0 ? _mm256_add_epi16(t, r) : _mm256_sub_epi16(t, r));
+    }
+}
+#endif
+
 void add(std::array<int16_t, H>& target, int index, int sign) {
     const int16_t* row = net.features.data() + index * H;
     int16_t* dst = target.data();
+#ifdef SEGER_AVX2
+    static const bool avx2 = __builtin_cpu_supports("avx2") &&
+                             std::getenv("SEGER_DISABLE_AVX2") == nullptr;
+    if (avx2) { addAvx2(dst, row, sign); return; }
+#endif
 #if defined(__SSE2__)
     if (sign > 0) {
         for (int j = 0; j < H; j += 8) {
