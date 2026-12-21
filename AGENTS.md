@@ -88,6 +88,32 @@ control, not an official rating-list number; treat it as a ballpark. The
   noise, so treat it as a cheap removal of work on a hot path rather than a
   measured gain.
 
+## 2026-12-21: SSE2 HalfKP accumulator update (kept, speed)
+
+`halfkp::add()` added or subtracted one 256-entry int16 feature row from a
+perspective's accumulator with a scalar loop. Every piece that enters or leaves
+the board does this for both perspectives, so it runs four times per
+make/unmake and sits on the search's hottest path. The row update is now eight
+int16 lanes at a time with SSE2 (`_mm_add_epi16`/`_mm_sub_epi16`, unaligned
+loads, scalar loop kept as the non-SSE2 fallback); the modular wrap-around is
+identical to the `int16_t` arithmetic it replaces.
+
+Files touched: `src/halfkp.cpp` (one function).
+
+Measured: `python3 tools/preflight.py` PASS (build, `make test`, bench). The
+change is evaluation-preserving: depth-9 bench is **310,151 nodes** and depth-13
+is **1,997,650 nodes** for both the pre-change and post-change binaries. Speed:
+interleaved `taskset -c 0` depth-13 bench runs on an idle CPU took
+**2592/2499/2657 ms before (mean 2583) vs 2478/2567/2497 ms after (mean 2514)**,
+about **2.7% faster** for the same tree -- i.e. slightly more depth in the same
+clock. No self-play match is needed for a same-tree change; the node counts
+being bit-identical is the check that the search result did not move.
+
+Note for future runs: the engine loads `seger.nnue` from the directory of the
+binary. A reference binary copied to `/tmp` without a `seger.nnue` beside it
+silently falls back to the classical evaluator, so its bench node counts are not
+comparable to a HalfKP build -- copy the net along with the binary.
+
 ## Tried and rejected
 
 These were measured with `tools/selfplay.py` and did **not** help; do not

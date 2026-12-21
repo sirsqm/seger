@@ -90,13 +90,34 @@ int indexFor(Piece piece, int square, int king, Color perspective) {
     return ((bitIndexOf(king) ^ flip) * 641) + group * 64 + (bitIndexOf(square) ^ flip) + 1;
 }
 
+// Every piece that enters or leaves the board updates both perspectives' 256
+// entry accumulators, so this is the hottest loop in the search. SSE2 does
+// eight int16 lanes at a time; the modular wrap-around is the same as the
+// scalar int16_t arithmetic it replaces.
 void add(std::array<int16_t, H>& target, int index, int sign) {
     const int16_t* row = net.features.data() + index * H;
+    int16_t* dst = target.data();
+#if defined(__SSE2__)
+    if (sign > 0) {
+        for (int j = 0; j < H; j += 8) {
+            const __m128i t = _mm_loadu_si128(reinterpret_cast<const __m128i*>(dst + j));
+            const __m128i r = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + j));
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + j), _mm_add_epi16(t, r));
+        }
+    } else {
+        for (int j = 0; j < H; j += 8) {
+            const __m128i t = _mm_loadu_si128(reinterpret_cast<const __m128i*>(dst + j));
+            const __m128i r = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + j));
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + j), _mm_sub_epi16(t, r));
+        }
+    }
+#else
     if (sign > 0) {
         for (int j = 0; j < H; ++j) target[j] = int16_t(target[j] + row[j]);
     } else {
         for (int j = 0; j < H; ++j) target[j] = int16_t(target[j] - row[j]);
     }
+#endif
 }
 
 #ifdef SEGER_AVX2
