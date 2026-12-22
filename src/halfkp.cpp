@@ -138,23 +138,61 @@ void add(std::array<int16_t, H>& target, int index, int sign) {
 }
 
 #ifdef SEGER_AVX2
+// Sum the eight int32 lanes. Integer addition is associative, so this is the
+// same value the scalar lane loop produced.
+__attribute__((target("avx2")))
+int32_t horizontalSum(__m256i v) {
+    __m128i t = _mm_add_epi32(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1));
+    t = _mm_hadd_epi32(t, t);
+    t = _mm_hadd_epi32(t, t);
+    return _mm_cvtsi128_si32(t);
+}
+
+// 32 int8 products reduced to eight int32 lanes: one weight row against the
+// shared input vector. `ones` widens the int16 pairs back to int32.
+__attribute__((target("avx2")))
+__m256i dot32(const __m256i& x, const int8_t* w, const __m256i& ones) {
+    return _mm256_madd_epi16(
+        _mm256_maddubs_epi16(x, _mm256_loadu_si256(reinterpret_cast<const __m256i*>(w))), ones);
+}
+
+// Four outputs per pass: every 32-byte chunk of the shared input vector is
+// loaded once and multiplied against four weight rows, instead of being
+// reloaded for each output. The input is the same for all outputs, so this
+// only removes load traffic -- each output's accumulation order is unchanged
+// and the sums are exact, so the results are bit-identical.
 __attribute__((target("avx2")))
 void affineAvx2(const Layer& layer, const uint8_t* input, int32_t* output) {
     const __m256i ones = _mm256_set1_epi16(1);
-    for (int i = 0; i < layer.outputs; ++i) {
-        const int8_t* weights = layer.weights.data() + i * layer.inputs;
-        __m256i sum = _mm256_setzero_si256();
+    // Every layer's input count is a multiple of 32 (512, 32, 32), so the
+    // inner loop never needs a tail.
+    int i = 0;
+    for (; i + 4 <= layer.outputs; i += 4) {
+        const int8_t* w0 = layer.weights.data() + (i + 0) * layer.inputs;
+        const int8_t* w1 = layer.weights.data() + (i + 1) * layer.inputs;
+        const int8_t* w2 = layer.weights.data() + (i + 2) * layer.inputs;
+        const int8_t* w3 = layer.weights.data() + (i + 3) * layer.inputs;
+        __m256i s0 = _mm256_setzero_si256(), s1 = s0, s2 = s0, s3 = s0;
         for (int j = 0; j < layer.inputs; j += 32) {
-            __m256i x = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(input + j));
-            __m256i w = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(weights + j));
             // Inputs are at most 127, so the pairwise int16 sums cannot saturate.
-            sum = _mm256_add_epi32(sum, _mm256_madd_epi16(_mm256_maddubs_epi16(x, w), ones));
+            const __m256i x = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(input + j));
+            s0 = _mm256_add_epi32(s0, dot32(x, w0 + j, ones));
+            s1 = _mm256_add_epi32(s1, dot32(x, w1 + j, ones));
+            s2 = _mm256_add_epi32(s2, dot32(x, w2 + j, ones));
+            s3 = _mm256_add_epi32(s3, dot32(x, w3 + j, ones));
         }
-        alignas(32) int32_t lanes[8];
-        _mm256_store_si256(reinterpret_cast<__m256i*>(lanes), sum);
-        int32_t total = layer.bias[i];
-        for (int lane : lanes) total += lane;
-        output[i] = total;
+        output[i + 0] = layer.bias[i + 0] + horizontalSum(s0);
+        output[i + 1] = layer.bias[i + 1] + horizontalSum(s1);
+        output[i + 2] = layer.bias[i + 2] + horizontalSum(s2);
+        output[i + 3] = layer.bias[i + 3] + horizontalSum(s3);
+    }
+    for (; i < layer.outputs; ++i) {
+        const int8_t* w = layer.weights.data() + i * layer.inputs;
+        __m256i sum = _mm256_setzero_si256();
+        for (int j = 0; j < layer.inputs; j += 32)
+            sum = _mm256_add_epi32(sum, dot32(
+                      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(input + j)), w + j, ones));
+        output[i] = layer.bias[i] + horizontalSum(sum);
     }
 }
 #endif

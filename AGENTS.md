@@ -88,6 +88,34 @@ control, not an official rating-list number; treat it as a ballpark. The
   noise, so treat it as a cheap removal of work on a hot path rather than a
   measured gain.
 
+## 2026-12-22: batched first-layer kernel in the HalfKP forward pass (kept, speed)
+
+`affineAvx2()` walked the network one output row at a time: for each of the 32
+outputs it reloaded the whole 512-byte input vector, so the shared input was
+loaded 32 times per evaluation. The kernel now keeps four outputs in flight:
+each 32-byte chunk of the input is loaded once and multiplied against four
+weight rows (`dot32()` helper), and the per-output reduction uses
+`_mm256_hadd_epi32` instead of a store to a lane array plus a scalar loop.
+Layers whose output count is not a multiple of four fall back to the old
+single-row loop. The arithmetic per output is unchanged and integer addition is
+associative, so the scores are bit-identical.
+
+Files touched: `src/halfkp.cpp` (`affineAvx2`, new `dot32`/`horizontalSum`
+helpers).
+
+Measured: `python3 tools/preflight.py` PASS (build, `make test`, bench).
+Evaluation-preserving: depth-9 bench is **310,151 nodes** and depth-13 is
+**1,997,650 nodes**, exactly the pre-change counts. Speed: seven interleaved
+`taskset -c 0` depth-13 bench runs took **2312-2394 ms (median 2336) with the
+per-output loop and 2130-2211 ms (median 2168) with the batched one**, about
+**7% faster** for the same tree, i.e. more depth in the same clock. No self-play
+match is needed for a same-tree change; the identical node counts are the check
+that the search result did not move.
+
+Four rows in flight is what fits comfortably in the AVX2 register file (four
+accumulators plus the input, weight and `ones` registers); eight was not tried,
+so measure before widening the batch.
+
 ## 2026-12-21: vectorised HalfKP accumulator update (kept, speed)
 
 `halfkp::add()` added or subtracted one 256-entry int16 feature row from a
