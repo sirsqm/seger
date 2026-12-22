@@ -108,13 +108,15 @@ Evaluation-preserving: depth-9 bench is **310,151 nodes** and depth-13 is
 **1,997,650 nodes**, exactly the pre-change counts. Speed: seven interleaved
 `taskset -c 0` depth-13 bench runs took **2312-2394 ms (median 2336) with the
 per-output loop and 2130-2211 ms (median 2168) with the batched one**, about
-**7% faster** for the same tree, i.e. more depth in the same clock. No self-play
-match is needed for a same-tree change; the identical node counts are the check
-that the search result did not move.
+**7% faster** for the same tree, i.e. more depth in the same clock. A 60-game
+depth-5 A/B against the pre-change binary scored exactly **0.500 (23 W, 14 D,
+23 L)**, which is what a same-tree change must score.
 
-Four rows in flight is what fits comfortably in the AVX2 register file (four
-accumulators plus the input, weight and `ones` registers); eight was not tried,
-so measure before widening the batch.
+Four rows in flight is the width to keep. Eight accumulators plus the input,
+weight and `ones` registers overrun the AVX2 register file (the compiler
+evidently spills them): with eight rows the same depth-13 bench took **2285-2331 ms (median
+2293)** versus **2179-2317 ms (median 2202)** for four, so the narrower batch is
+faster. Bit-identical scores either way (1,997,650 nodes), just slower.
 
 ## 2026-12-21: vectorised HalfKP accumulator update (kept, speed)
 
