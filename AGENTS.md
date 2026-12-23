@@ -111,8 +111,11 @@ bench is **338,989 nodes** against 310,151 before (mates found inside quiescence
 now carry a real score, which reshuffles the tree). A 60-game depth-5 A/B against
 the pre-change binary (`build/seger` copied to `/tmp/ref` with `seger.nnue`
 beside it) scored **0.575 (27 W, 15 D, 18 L, about +53 Elo, +/- 89 at 95%)**,
-above the 0.55 keep threshold. `python-chess` was missing in the container and
-had to be `pip install`ed before `tools/selfplay.py` ran.
+above the 0.55 keep threshold. A depth-6 confirmation over the same 60 games
+scored **0.817 (38 W, 22 D, 0 losses, about +260 Elo, +/- 114 at 95%)**: the
+bug is hit more often the deeper the tree, so the gain grows with depth rather
+than fading the way the late-move-pruning trap did. `python-chess` was missing
+in the container and had to be `pip install`ed before `tools/selfplay.py` ran.
 
 Also tried and rejected this run: **razoring** (`staticEval + 200 * depth <
 alpha` at `depth <= 3`, verified with a quiescence search) scored **0.367** over
