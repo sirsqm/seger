@@ -88,6 +88,42 @@ control, not an official rating-list number; treat it as a ballpark. The
   noise, so treat it as a cheap removal of work on a hot path rather than a
   measured gain.
 
+## 2026-12-23: quiescence scores checkmate instead of the -INF sentinel (kept)
+
+`quiescence()` initialised `bestScore` to `-INF` and, when the node was in
+check with no legal evasion (a checkmate delivered by a capture), fell through
+to the transposition-table store with that sentinel. Two things went wrong: the
+node was scored `-INF` instead of `-MATE + ply`, and a `-INF` value was written
+into the table as an upper/lower bound (`scoreToTT` then stores it as a
+ply-shifted bound), so a later probe of the same position could fail low
+against it at a node whose alpha is `-INF` — the root — and hand back a score of
+`-32000` for a real move.
+
+`quiescence()` now returns `-MATE + ply` when it is in check and searched no
+move, before the store (the store is additionally guarded with
+`bestScore > -INF`). No other behaviour changes: out of check the node still
+returns stand-pat, and every non-mate capture score is unchanged.
+
+Files touched: `src/search.cpp` (end of `quiescence`).
+
+Measured: `python3 tools/preflight.py` PASS (build, `make test`, bench); depth-9
+bench is **338,989 nodes** against 310,151 before (mates found inside quiescence
+now carry a real score, which reshuffles the tree). A 60-game depth-5 A/B against
+the pre-change binary (`build/seger` copied to `/tmp/ref` with `seger.nnue`
+beside it) scored **0.575 (27 W, 15 D, 18 L, about +53 Elo, +/- 89 at 95%)**,
+above the 0.55 keep threshold. `python-chess` was missing in the container and
+had to be `pip install`ed before `tools/selfplay.py` ran.
+
+Also tried and rejected this run: **razoring** (`staticEval + 200 * depth <
+alpha` at `depth <= 3`, verified with a quiescence search) scored **0.367** over
+60 games at depth 5 and was reverted — reverse-futility pruning already covers
+the same fail-high shape, and the extra qsearch pass only reshuffled the tree
+(nodes 310,151 -> 335,966). Dropping the `R += min(4, margin / 100)` term from
+the null-move reduction scored exactly **0.500 (23 W, 14 D, 23 L)** and
+extending bad-capture pruning from `depth <= 4` to `depth <= 6` also scored
+**0.500 (23 W, 14 D, 23 L)**; neither improved on the baseline, so both were
+reverted.
+
 ## 2026-12-22: batched first-layer kernel in the HalfKP forward pass (kept, speed)
 
 `affineAvx2()` walked the network one output row at a time: for each of the 32

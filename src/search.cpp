@@ -284,11 +284,16 @@ int Search::quiescence(int alpha, int beta, int ply) {
         if (score > alpha) alpha = score;
     }
 
+    // In check with no legal evasion is checkmate. Scoring it as -INF would
+    // also store the sentinel in the table as a bound, so it is returned
+    // before the store below.
+    if (inCheck && bestScore == -INF) return -MATE + ply;
+
     // Store the capture-search result. Depth 0 keeps the main search from
     // treating a capture-only score as a full-width result (see QS_TT_DEPTH).
     // The best capture is kept as the entry's move so a later probe of this
     // position orders it first instead of regenerating the capture list cold.
-    if (ttEnabled_ && !stopped_) {
+    if (ttEnabled_ && !stopped_ && bestScore > -INF) {
         BoundType bound = BOUND_EXACT;
         if (alpha <= alphaOrig) bound = BOUND_UPPER;
         else if (alpha >= beta) bound = BOUND_LOWER;
