@@ -124,6 +124,17 @@ deterministic paired openings):
   depth 9 rose to 489,350 nodes and the match scored **0.500 at depth 5** and
   **0.500 at depth 6 (15 W, 30 D, 15 L)** — neutral at fixed depth while
   visiting 44% more nodes, i.e. slower at a fixed time control. Reverted.
+- **Correction history enabled alone** (the `searchTuning_` gate dropped from
+  the `ci` lookup, the `staticEval` correction and the residual-learning block;
+  butterfly history and singular extensions still off): bench depth 9 is
+  339,148 nodes, and the match scored **0.467 at depth 5 (16 W, 24 D, 20 L)**.
+  Reverted — this is the third independent match to say the correction term
+  hurts, so the 2026-12-19 finding stands.
+- **Butterfly history enabled alone** (the `[from][to]` table added to quiet
+  ordering and updated on cutoffs, with `history_` unchanged): bench depth 9
+  rose to 372,875 nodes and the match collapsed to **0.267 at depth 5
+  (8 W, 16 D, 36 L, about -176 Elo)**. Strongly reverted; do not re-enable it
+  without a fresh match.
 
 `python-chess` was missing in the container again; `pip install python-chess`
 was needed before `tools/selfplay.py` could run.
