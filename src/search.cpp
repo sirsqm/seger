@@ -109,6 +109,13 @@ int Search::correctionIndex() const {
     return int((x ^ (x >> 32)) & (CorrectionSize - 1));
 }
 
+// Move-ordering bands: table move, captures, killers/counter, quiet moves.
+// Only the band matters here, so a score maps to its stage with a few compares.
+static inline int stageOf(int score) {
+    return score >= 1'000'000 ? 0 : score >= 500'000 ? 1 :
+           score >= 250'000 ? 2 : 3;
+}
+
 void Search::rankMoves(const std::vector<Move>& moves, const Move& ttMove, int ply) {
     // Both killers must outrank every history score (capped at HISTORY_MAX =
     // 16384), otherwise the second killer is ordered behind ordinary quiet
@@ -129,6 +136,10 @@ void Search::rankMoves(const std::vector<Move>& moves, const Move& ttMove, int p
                              ? MOVE_NONE
                              : counterMove_[prevPiece_][prevTo_];
     ranked.resize(n);
+    int counts[4] = {};
+    const Color stm = pos_.sideToMove();
+    const bool hasPrev = prevPiece_ != NO_PIECE;
+    const bool hasPrev2 = prev2Piece_ != NO_PIECE;
     for (size_t i = 0; i < n; ++i) {
         const Move& m = moves[i];
         int r;
@@ -144,28 +155,25 @@ void Search::rankMoves(const std::vector<Move>& moves, const Move& ttMove, int p
                 const Piece pc = pos_.pieceOn(m.from);
                 r = history_[pc][m.to];
                 if (searchTuning_)
-                    r += butterfly_[pos_.sideToMove()][bitIndexOf(m.from)][bitIndexOf(m.to)] / 2;
+                    r += butterfly_[stm][bitIndexOf(m.from)][bitIndexOf(m.to)] / 2;
                 // Add the pair's own evidence when this node has a predecessor.
                 // Both tables are capped at HISTORY_MAX, so the sum stays well
                 // below the killer band above.
-                if (prevPiece_ != NO_PIECE)
+                if (hasPrev)
                     r += contHist_[contIndex(prevPiece_, prevTo_, pc, m.to)];
                 // And the evidence from the move two plies back, when there is
                 // one. Three capped terms still stay below the killer band.
-                if (prev2Piece_ != NO_PIECE)
+                if (hasPrev2)
                     r += contHist2_[contIndex(prev2Piece_, prev2To_, pc, m.to)];
             }
         }
         ranked[i] = {r, m};
+        // Count the stage while the score is in hand: a separate counting pass
+        // over the list would re-read every entry just to bucket it.
+        ++counts[stageOf(r)];
     }
     // Group the already-scored moves into TT, captures, replies and quiets.
     // Selection within a stage remains lazy, so a cutoff never sorts later stages.
-    auto stage = [](int score) {
-        return score >= 1'000'000 ? 0 : score >= 500'000 ? 1 :
-               score >= 250'000 ? 2 : 3;
-    };
-    int counts[4] = {};
-    for (const auto& item : ranked) ++counts[stage(item.first)];
     auto& ends = stageEnd_[ply];
     int offsets[4] = {};
     for (int k = 0, total = 0; k < 4; ++k) {
@@ -174,7 +182,7 @@ void Search::rankMoves(const std::vector<Move>& moves, const Move& ttMove, int p
     }
     auto& grouped = stageScratch_[ply];
     grouped.resize(n);
-    for (const auto& item : ranked) grouped[offsets[stage(item.first)]++] = item;
+    for (const auto& item : ranked) grouped[offsets[stageOf(item.first)]++] = item;
     ranked.swap(grouped);
 }
 

@@ -88,6 +88,46 @@ control, not an official rating-list number; treat it as a ballpark. The
   noise, so treat it as a cheap removal of work on a hot path rather than a
   measured gain.
 
+## 2026-12-24: single-pass move-order staging in `rankMoves` (kept, speed)
+
+`rankMoves` scored every move, then walked the whole list a second time just to
+count how many fell into each ordering band (table move, captures,
+killers/counter, quiets), then walked it a third time to place them. The count
+now happens inside the scoring loop, where the score is already in hand, and
+the band test is a small file-static `stageOf()` instead of a lambda rebuilt per
+call. The loop-invariant `sideToMove()`, `prevPiece_`/`prev2Piece_` presence
+tests are hoisted out of the loop as well. The band boundaries are unchanged,
+so the ordering — and therefore the tree — is bit-identical.
+
+Files touched: `src/search.cpp` (`rankMoves`, new `stageOf` helper).
+
+Measured: `python3 tools/preflight.py` PASS (build, `make test`, bench).
+Behaviour-preserving: depth-9 bench is **338,989 nodes**, depth-11 **833,572**
+and depth-12 **1,259,928**, exactly the pre-change counts, and a 60-game
+depth-5 A/B against the pre-change binary scored exactly **0.500**. Speed:
+six interleaved `taskset -c 0` depth-12 bench runs took **1436-1558 ms (median
+1453) with the fused pass and 1436-1517 ms (median 1450) before it**, i.e. no
+measurable wall-clock change — the removed pass is real work but small next to
+the NNUE forward pass, so treat this as a cheap cleanup of a hot path rather
+than a measured speedup. Depth-12 nps moved 808k-877k in both builds, inside
+run-to-run noise.
+
+Also tried and rejected this run (60 games each, `tools/selfplay.py`,
+deterministic paired openings):
+- **ProbCut** (at null-window nodes, `depth >= 5`, capture with
+  `see >= beta + 150 - staticEval`, verified with a `depth - 4` search):
+  bench depth 9 fell 338,989 -> 284,097 nodes, but the match scored **0.500 at
+  depth 5 (19 W, 22 D, 19 L)** and **0.442 at depth 6** (-41 Elo, +/- 89), so it
+  searched less and played worse. Reverted.
+- **Singular extensions enabled** (dropping the `searchTuning_` gate on the
+  block that already exists; correction and butterfly history stay off): bench
+  depth 9 rose to 489,350 nodes and the match scored **0.500 at depth 5** and
+  **0.500 at depth 6 (15 W, 30 D, 15 L)** — neutral at fixed depth while
+  visiting 44% more nodes, i.e. slower at a fixed time control. Reverted.
+
+`python-chess` was missing in the container again; `pip install python-chess`
+was needed before `tools/selfplay.py` could run.
+
 ## 2026-12-23: quiescence scores checkmate instead of the -INF sentinel (kept)
 
 `quiescence()` initialised `bestScore` to `-INF` and, when the node was in
