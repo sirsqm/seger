@@ -806,7 +806,23 @@ Move Search::thinkSingle(const SearchLimits& limits, bool resetStop) {
                 if (mc == 0) {
                     score = -search(depth - 1, -beta, -alpha, 1, true);
                 } else {
-                    score = -search(depth - 1, -alpha - 1, -alpha, 1, true);
+                    // Root late-move reduction: the search has already failed
+                    // high on this node for the first few root moves, so the
+                    // ones this far down the ordering rarely raise alpha. Scout
+                    // them a ply shallower and re-search at full depth when one
+                    // of them surprises us, so the node budget goes to the moves
+                    // that can still change the best move. Only entered while
+                    // alpha came from a real score (not from an aspiration
+                    // fail-low) and no mate is on the table, so a shallow scout
+                    // score can never be recorded as the iteration's best.
+                    int R = 0;
+                    if (depth >= 5 && mc >= 5 && bestScore >= alpha && !isMateScore(bestScore)) {
+                        R = 1 + (mc >= 12 ? 1 : 0);
+                        if (R > depth - 2) R = depth - 2;
+                    }
+                    score = -search(depth - 1 - R, -alpha - 1, -alpha, 1, true);
+                    if (score > alpha && R > 0)
+                        score = -search(depth - 1, -alpha - 1, -alpha, 1, true);
                     if (score > alpha && score < beta)
                         score = -search(depth - 1, -beta, -alpha, 1, true);
                 }
