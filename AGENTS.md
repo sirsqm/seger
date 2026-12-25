@@ -88,6 +88,37 @@ control, not an official rating-list number; treat it as a ballpark. The
   noise, so treat it as a cheap removal of work on a hot path rather than a
   measured gain.
 
+## 2026-12-25: late root moves are reduced (kept)
+
+The root loop in `thinkSingle`'s `searchRoot` scouted every move after the
+first at full remaining depth, including the ones ten or more down the ordering
+that the earlier root moves have already shown cannot raise alpha. Those moves
+are now searched one ply shallower, and two plies shallower from the twelfth
+root move on, with a full-depth null-window re-search whenever the scout beats
+alpha (followed by the usual full-window re-search when it also beats the
+window's beta). Nothing that matters is lost: the same re-search discipline the
+in-search LMR uses already recovers the rare move that surprises the ordering.
+
+The reduction is gated three ways so a shallow scout can never become the
+iteration's best move: `depth >= 5`, `mc >= 5`, and `bestScore >= alpha` (i.e.
+alpha came from a real score, not from an aspiration fail-low), plus
+`!isMateScore(bestScore)` so a mate-distance score is never replaced by a
+shallower one. `R` is clamped to `depth - 2` so a reduced search still runs at
+least one ply.
+
+Files touched: `src/search.cpp` (`searchRoot` inside `thinkSingle`).
+
+Measured: `python3 tools/preflight.py` PASS (build, `make test`, bench).
+Depth-9 bench **338,989 -> 235,412 nodes (-30.5%)** and depth-12 bench
+**1,259,928 -> 1,077,540 nodes (-14.5%)**; three interleaved `taskset -c 0`
+depth-12 runs took **1491/1532/1454 ms (median 1491) with the reduction against
+1571/1648/1633 ms (median 1633) before it**, about **9% faster** for a smaller
+tree. Strength: a capped 60-game depth-5 A/B against the pre-change binary
+(built from parent `dad29b0`, net copied beside it) scored **0.683 (33 W, 16 D,
+11 L, ~+134 Elo, +/- 94 at 95%)**, well above the 0.55 keep threshold, so the
+reduction also plays better at a fixed depth rather than only searching less.
+`python-chess` again had to be `pip install`ed before `tools/selfplay.py` ran.
+
 ## 2026-12-24: single-pass move-order staging in `rankMoves` (kept, speed)
 
 `rankMoves` scored every move, then walked the whole list a second time just to
