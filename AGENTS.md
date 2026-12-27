@@ -1581,3 +1581,8 @@ fixed-depth bench on this tree is deterministic, so comparing node counts is
 exact: depth-11 bench went **731,178 -> 672,964 nodes (-8.0%)** and 1006-1082 ms
 -> 943-953 ms, with NPS unchanged (~0.7 Mnps) -- i.e. the same fixed-depth result
 for 8% less work. Depth-9 preflight bench: 273,246 -> 256,180 nodes.
+
+A 60-game depth-5 A/B (alternating colours over paired openings) against the
+parent commit scored **0.625 (30 W, 15 D, 15 L)**, roughly +89 Elo (+/- 91 at
+95%, small sample): the better bounds also make the pruning decisions at
+shallow depth more reliable, not just cheaper.
