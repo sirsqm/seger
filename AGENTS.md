@@ -1562,3 +1562,22 @@ the classical evaluator and the node counts are not comparable. Also tried and
 reverted: an AVX-512 VNNI (`_mm512_dpbusd_epi32`) kernel for the 512-wide first
 layer. It produced bit-identical results but ran ~6% slower on this machine
 (AVX-512 downclocking), so the AVX2 `maddubs` kernel stays.
+
+## 2026-12-27: fail-soft quiescence that stores its fail-high bound (kept, speed)
+
+Quiescence was fail-hard: on a beta cutoff it returned `beta` immediately, which
+(a) discarded the score the capture actually reached and (b) skipped the TT
+store at the bottom of the function, so the `else if (alpha >= beta) bound =
+BOUND_LOWER` branch there was dead code and a capture-only node never wrote a
+lower bound. Re-visiting such a node with a different window re-searched its
+whole capture list. Quiescence now fails soft (`return score`) and stores that
+score as `BOUND_LOWER` before returning; the non-cutoff store still uses
+`alpha`, which is exact there.
+
+Files touched: `src/search.cpp`.
+
+Measured: `python3 tools/preflight.py` PASS (build, `make test`, bench). The
+fixed-depth bench on this tree is deterministic, so comparing node counts is
+exact: depth-11 bench went **731,178 -> 672,964 nodes (-8.0%)** and 1006-1082 ms
+-> 943-953 ms, with NPS unchanged (~0.7 Mnps) -- i.e. the same fixed-depth result
+for 8% less work. Depth-9 preflight bench: 273,246 -> 256,180 nodes.

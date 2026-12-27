@@ -288,7 +288,17 @@ int Search::quiescence(int alpha, int beta, int ply) {
             bestScore = score;
             bestMove = m;
         }
-        if (score >= beta) return beta;
+        if (score >= beta) {
+            // Fail soft: report the score the capture actually reached instead
+            // of a bare beta, and store it as a lower bound. The old fail-hard
+            // return threw that information away and, because it returned
+            // before the store at the bottom of the function, never wrote a
+            // BOUND_LOWER entry at all -- so revisiting the same capture-only
+            // node later re-searched its whole capture list.
+            if (ttEnabled_ && !stopped_)
+                tt().store(pos_.key(), scoreToTT(score, ply), QS_TT_DEPTH, BOUND_LOWER, m);
+            return score;
+        }
         if (score > alpha) alpha = score;
     }
 
@@ -301,10 +311,10 @@ int Search::quiescence(int alpha, int beta, int ply) {
     // treating a capture-only score as a full-width result (see QS_TT_DEPTH).
     // The best capture is kept as the entry's move so a later probe of this
     // position orders it first instead of regenerating the capture list cold.
+    // The stored score is `alpha`: with no fail-high above, alpha is the exact
+    // capture-search score (the larger of the stand-pat and the best capture).
     if (ttEnabled_ && !stopped_ && bestScore > -INF) {
-        BoundType bound = BOUND_EXACT;
-        if (alpha <= alphaOrig) bound = BOUND_UPPER;
-        else if (alpha >= beta) bound = BOUND_LOWER;
+        const BoundType bound = (alpha <= alphaOrig) ? BOUND_UPPER : BOUND_EXACT;
         tt().store(pos_.key(), scoreToTT(alpha, ply), QS_TT_DEPTH, bound, bestMove);
     }
     return alpha;
