@@ -101,8 +101,10 @@ so a stored entry can never be mistaken for one. It is behaviour preserving:
 `bench 9` and `bench 12` node counts are bit-identical (256,180 and 979,278),
 while nps rose from a median 457k to 483k at depth 9 and from 783k to 843k at
 depth 12 (+7.7%), three runs each. A fixed-depth A/B match cannot see this change
--- the tree and the moves are identical -- so judge a memo by nps; only a
-`--movetime` match would measure it, and that was skipped for time.
+-- the tree and the moves are identical -- so judge a memo by nps. A 60-game
+`--movetime 0.06` match against the pre-change binary scored 0.542 (17 W, 31 D,
+12 L, about +29 Elo, +/- 88), i.e. the expected direction but inside the noise
+band.
 
 ## 2026-12-25: late root moves are reduced (kept)
 
