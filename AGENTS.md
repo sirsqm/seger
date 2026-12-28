@@ -88,6 +88,22 @@ control, not an official rating-list number; treat it as a ballpark. The
   noise, so treat it as a cheap removal of work on a hot path rather than a
   measured gain.
 
+## 2026-12-28: memoised static evaluation (kept, speed)
+
+`evaluate()` is now a thin memo over the old body (renamed `evaluateRaw()`): a
+direct-mapped, `thread_local` table of 8192 `{Zobrist key, score}` entries
+returns the cached score when the position repeats. The static score is a pure
+function of the position, and the same position recurs constantly through
+transpositions -- mostly in quiescence, where the same captures arrive in a
+different order -- so the lookup replaces a whole NNUE forward pass on those
+repeats. Empty slots are marked by a zero key, and a real key is tagged off zero
+so a stored entry can never be mistaken for one. It is behaviour preserving:
+`bench 9` and `bench 12` node counts are bit-identical (256,180 and 979,278),
+while nps rose from a median 457k to 483k at depth 9 and from 783k to 843k at
+depth 12 (+7.7%), three runs each. A fixed-depth A/B match cannot see this change
+-- the tree and the moves are identical -- so judge a memo by nps; only a
+`--movetime` match would measure it, and that was skipped for time.
+
 ## 2026-12-25: late root moves are reduced (kept)
 
 The root loop in `thinkSingle`'s `searchRoot` scouted every move after the

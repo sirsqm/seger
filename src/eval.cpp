@@ -1,6 +1,8 @@
 #include "eval.h"
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 
 #include "types.h"
 
@@ -344,7 +346,7 @@ inline uint64_t slidingAttacks(const Position& pos, int sq, PieceType pt) {
 
 }  // namespace
 
-int evaluate(const Position& pos) {
+static int evaluateRaw(const Position& pos) {
     if (halfkp::enabled()) return halfkp::evaluate(pos);
     if (nnue::enabled()) return nnue::evaluate(pos.nnueAccumulator(), pos.sideToMove());
     const Color us = pos.sideToMove();
@@ -766,6 +768,28 @@ int evaluate(const Position& pos) {
     // `mg`/`eg` are already accumulated from the side to move's point of view
     // (each term is signed by `c == us`), so no extra colour flip is needed.
     return taper(mg, eg, phase);
+}
+
+int evaluate(const Position& pos) {
+    // The static score is a pure function of the position, and the same
+    // position is reached again and again through transpositions -- most often
+    // in quiescence, where the same captures arrive in a different order. A
+    // direct-mapped memo of the score skips the NNUE forward pass on those
+    // repeats. The key is the full Zobrist hash, so a hit is the same position
+    // and the cached score is exact.
+    struct Entry {
+        uint64_t key = 0;  // 0 marks an empty slot; a real key is tagged off 0
+        int32_t score = 0;
+    };
+    static thread_local std::array<Entry, 1 << 13> cache{};
+    const uint64_t k = pos.key();
+    const uint64_t tagged = k ? k : 1;
+    Entry& e = cache[(k ^ (k >> 32)) & ((1 << 13) - 1)];
+    if (e.key == tagged) return e.score;
+    const int score = evaluateRaw(pos);
+    e.key = tagged;
+    e.score = score;
+    return score;
 }
 
 }  // namespace seger
