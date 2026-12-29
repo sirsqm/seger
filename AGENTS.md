@@ -88,6 +88,33 @@ control, not an official rating-list number; treat it as a ballpark. The
   noise, so treat it as a cheap removal of work on a hot path rather than a
   measured gain.
 
+## 2026-12-29: two search ideas tried and rejected
+
+Both were implemented on top of `main` and reverted; neither is in the tree.
+
+1. **Root moves ordered by the previous iteration's scores** (`thinkSingle`):
+   `rankMoves` re-ranked the root every iteration from TT move, killers and
+   history, so the order the previous iteration had just established was thrown
+   away. The change kept a `{move, score}` list across iterations and stably
+   sorted the root by it after `rankMoves`. Depth-9 bench fell 256,180 ->
+   218,931 nodes (-14.5%), but depth-11 bench *rose* 672,964 -> 700,547 and the
+   wall clock was a wash (interleaved `taskset -c 0` bench 11: 966/913/906 ms
+   against 1041/875/865 ms). A 60-game depth-5 match scored exactly 0.500 and a
+   60-game `--movetime 0.06` match 0.492 (11 W, 37 D, 12 L). The depth-9 saving
+   did not survive the deeper search, so the commit was reverted.
+
+2. **History pruning of quiet moves**: skip a quiet move at `depth <= 5` when
+   its ordering score (history plus both continuation tables) is below
+   `-1000 * depth`, never in check, never the first move, never with a mate
+   score on the table. A `-3000 * depth`, `depth <= 4` version almost never
+   fired (depth-9 bench 256,180 -> 256,100 nodes) and the looser threshold cut
+   nodes properly: depth-9 256,180 -> 220,307 and depth-11 672,964 -> 581,266
+   (-13.6%). But the wall clock did not follow -- interleaved bench 11 took
+   856/883 ms against 900/874 ms, with nps down ~10% (the pruning test costs
+   about what the pruned nodes cost) -- and the matches were neutral: 0.500
+   (26 W, 8 D, 26 L) at depth 5 and 0.517 (14 W, 34 D, 12 L, +12 Elo, +/- 88)
+   at `--movetime 0.06`. Reverted.
+
 ## 2026-12-28: memoised static evaluation (kept, speed)
 
 `evaluate()` is now a thin memo over the old body (renamed `evaluateRaw()`): a
