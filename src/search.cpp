@@ -777,6 +777,12 @@ Move Search::thinkSingle(const SearchLimits& limits, bool resetStop) {
     Move prevBest2 = MOVE_NONE;  // best at depth-2
     int maxDepth = limits.useDepth ? limits.depth : MAX_PLY;
     int prevScore = DRAW;
+    // Per-root-move scores from the last completed iteration. The root loop
+    // searches late moves with a reduced scout and then re-searches them, so
+    // starting from the order the previous iteration established means the move
+    // that can still change the best is reached at full depth first.
+    std::vector<std::pair<Move, int>> prevScores;
+    prevScores.reserve(rootMoves.size());
 
     for (int depth = 1; depth <= maxDepth; ++depth) {
         const auto iterStart = std::chrono::steady_clock::now();
@@ -802,8 +808,29 @@ Move Search::thinkSingle(const SearchLimits& limits, bool resetStop) {
                              });
             for (size_t i = 0; i < rootMoves.size(); ++i) rootMoves[i] = rr[i].second;
         }
+        // Then re-order by the previous iteration's scores, keeping the table
+        // move in front. A move that scored below the best last time is
+        // unlikely to be the new best, so it should not hold up the ones that
+        // did. Nothing is pruned here, so a re-ordering can only change how
+        // much of the root loop runs at full depth, never the result.
+        if (!prevScores.empty()) {
+            const auto prevScoreOf = [&prevScores](Move m) {
+                for (const auto& e : prevScores)
+                    if (e.first == m) return e.second;
+                return -INF;
+            };
+            std::stable_sort(rootMoves.begin(), rootMoves.end(),
+                             [&](Move a, Move b) {
+                                 if (a == ttRootMove) return b != ttRootMove;
+                                 if (b == ttRootMove) return false;
+                                 return prevScoreOf(a) > prevScoreOf(b);
+                             });
+        }
 
+        std::vector<std::pair<Move, int>> iterScores;
+        iterScores.reserve(rootMoves.size());
         auto searchRoot = [&]() {
+            iterScores.clear();
             winAlpha = (depth >= 5 && !isMateScore(prevScore)) ? std::max(-INF, prevScore - delta) : -INF;
             winBeta = (depth >= 5 && !isMateScore(prevScore)) ? std::min(INF, prevScore + delta) : INF;
             int alpha = winAlpha, beta = winBeta;
@@ -839,6 +866,7 @@ Move Search::thinkSingle(const SearchLimits& limits, bool resetStop) {
                 pos_.undoMove(m);
                 ++mc;
                 if (stopped_) return;
+                iterScores.emplace_back(m, score);
                 if (score > bestScore) {
                     bestScore = score;
                     iterBest = m;
@@ -862,6 +890,7 @@ Move Search::thinkSingle(const SearchLimits& limits, bool resetStop) {
         if (stopped_ || iterBest.isNone()) break;
         best = iterBest;
         prevScore = bestScore;
+        prevScores = iterScores;
 
         if (ttEnabled_) tt().store(pos_.key(), scoreToTT(bestScore, 0), depth, BOUND_EXACT, best);
 
