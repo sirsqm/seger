@@ -1631,3 +1631,26 @@ A 60-game depth-5 A/B (alternating colours over paired openings) against the
 parent commit scored **0.625 (30 W, 15 D, 15 L)**, roughly +89 Elo (+/- 91 at
 95%, small sample): the better bounds also make the pruning decisions at
 shallow depth more reliable, not just cheaper.
+
+## 2026-12-30: four-way set-associative evaluation memo (kept, speed)
+
+`evaluate()` memoises the static score in a direct-mapped table keyed by the
+full Zobrist hash (8192 entries, 128 KiB, one slot per index). Its hit rate was
+limited by index conflicts rather than capacity: two keys that hash to the same
+index evicted each other on every visit, which is exactly the pattern the search
+produces when it reaches the same position in a different move order. The table
+is now four-way set-associative -- 2048 sets x 4 entries, same 128 KiB and the
+same 16-byte entry -- with a round-robin victim counter per set, so a colliding
+key has somewhere to live instead of pushing the resident one out.
+
+Files touched: `src/eval.cpp`.
+
+Measured: `python3 tools/preflight.py` PASS (build, `make test`, bench). The
+change cannot alter search results (the memo returns the exact cached score for
+an exact key), and it does not: at fixed depth 16 from the startpos the engine
+reaches the identical node count (1,756,691) and the identical score/PV as the
+parent build. Timing that same fixed-node search three times per build gives
+1254/1285/1279 ms for the parent vs 1248/1260/1247 ms with the 4-way memo,
+about **1.7% faster** (~1.37 -> ~1.40 Mnps). A depth-5 A/B match was skipped:
+at a fixed depth the two builds search byte-identical trees, so the match would
+return 0.50 by construction and only the NPS comparison is informative.

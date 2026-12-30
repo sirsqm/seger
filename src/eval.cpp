@@ -781,12 +781,27 @@ int evaluate(const Position& pos) {
         uint64_t key = 0;  // 0 marks an empty slot; a real key is tagged off 0
         int32_t score = 0;
     };
-    static thread_local std::array<Entry, 1 << 13> cache{};
+    // Four ways per set inside the same 128 KiB the direct-mapped table used.
+    // The hit rate was limited by index conflicts, not by capacity: two keys
+    // that hash to the same set used to evict each other on every visit, and
+    // the two slots now give the second key somewhere to live instead.
+    static constexpr size_t SETS = 1 << 11;
+    static constexpr int WAYS = 4;
+    struct Cache {
+        std::array<Entry, SETS * WAYS> slots{};
+        std::array<uint8_t, SETS> victim{};
+    };
+    static thread_local Cache cache;
     const uint64_t k = pos.key();
     const uint64_t tagged = k ? k : 1;
-    Entry& e = cache[(k ^ (k >> 32)) & ((1 << 13) - 1)];
-    if (e.key == tagged) return e.score;
+    const size_t set = (k ^ (k >> 32)) & (SETS - 1);
+    Entry* ways = &cache.slots[set * WAYS];
+    for (int i = 0; i < WAYS; ++i)
+        if (ways[i].key == tagged) return ways[i].score;
     const int score = evaluateRaw(pos);
+    uint8_t& v = cache.victim[set];
+    Entry& e = ways[v & (WAYS - 1)];
+    ++v;  // round-robin replacement within the set
     e.key = tagged;
     e.score = score;
     return score;
