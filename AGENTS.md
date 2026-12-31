@@ -1654,3 +1654,21 @@ parent build. Timing that same fixed-node search three times per build gives
 about **1.7% faster** (~1.37 -> ~1.40 Mnps). A depth-5 A/B match was skipped:
 at a fixed depth the two builds search byte-identical trees, so the match would
 return 0.50 by construction and only the NPS comparison is informative.
+
+## 2026-12-31: more aggressive late-move pruning
+
+`src/search.cpp` — the late-move-pruning threshold in the alpha-beta node was
+loosened from `(improving ? 6 : 8) + 4*depth` to `(improving ? 4 : 6) + 3*depth`
+(a quiet move at a shallow node now has to be a little earlier in the list to
+survive). This trims the tail of bushy nodes sooner without touching tactics:
+it still never prunes in check or while a mate score is on the table.
+
+Measured effect:
+- `tools/selfplay.py --games 60 --depth 5 --parallel 4` vs the previous build:
+  **0.592** (A 30 / draw 11 / B 19), roughly **+64 Elo** (95% ±89, 60 games).
+- `make bench` at depth 9: node count **256180 -> 218450** (~15% fewer), tests
+  and preflight still pass.
+
+Two other candidates were tried and rejected on the same 60-game match:
+exempting checking moves from LMR scored **0.367** (much worse) and a steeper
+LMR reduction curve scored **0.500** (neutral); both were reverted.

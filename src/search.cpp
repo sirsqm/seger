@@ -516,7 +516,7 @@ int Search::search(int depth, int alpha, int beta, int ply, bool canNull, Move e
         // trims the tail of a bushy node without cutting real tactics. Never
         // prune in check or while a mate score is on the table.
         if (!inCheck && !isCapture && depth <= 3 &&
-            moveCount > (improving ? 6 : 8) + 4 * depth && staticEval != -INF &&
+            moveCount > (improving ? 4 : 6) + 3 * depth && staticEval != -INF &&
             !isMateScore(alpha) && !isMateScore(beta))
             continue;
 
