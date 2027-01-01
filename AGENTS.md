@@ -1687,8 +1687,9 @@ Measured effect:
 - `make bench` at depth 12: node count unchanged at **1157111**, so the search
   tree is byte-identical (this is a pure speed change, and a fixed-depth
   self-play match would return 0.50 by construction — only NPS is informative).
-- Alternating `bench 12` runs, 4 pairs: median **~849k -> ~864k nps** (time
-  ~1359 ms -> ~1338 ms), i.e. roughly **+2%** nodes per second.
+- Alternating `bench 12` runs, 8 pairs: median **1361 ms -> 1335 ms**, i.e.
+  roughly **+2%** nodes per second, with the node count identical in all 16
+  runs.
 - `python3 tools/preflight.py`: RESULT: PASS (build, tests, bench).
 
 Four other candidates were tried on 60-game depth-5 matches and rejected:
