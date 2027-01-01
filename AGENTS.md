@@ -1672,3 +1672,30 @@ Measured effect:
 Two other candidates were tried and rejected on the same 60-game match:
 exempting checking moves from LMR scored **0.367** (much worse) and a steeper
 LMR reduction curve scored **0.500** (neutral); both were reverted.
+
+## 2027-01-01: skip the repetition scan when it cannot match
+
+`src/position.cpp` — `Position::isRepetition()` walked the key history from the
+last irreversible move on every node with `ply > 0`, but a position can only
+repeat once both sides have undone their own move, i.e. after at least four
+reversible half-moves (a match two plies back would need the opponent to have
+passed). The function now returns `false` immediately when `fifty_ < 4`, which
+is the common case in search: most nodes sit directly behind a capture or a
+pawn move.
+
+Measured effect:
+- `make bench` at depth 12: node count unchanged at **1157111**, so the search
+  tree is byte-identical (this is a pure speed change, and a fixed-depth
+  self-play match would return 0.50 by construction — only NPS is informative).
+- Alternating `bench 12` runs, 4 pairs: median **~849k -> ~864k nps** (time
+  ~1359 ms -> ~1338 ms), i.e. roughly **+2%** nodes per second.
+- `python3 tools/preflight.py`: RESULT: PASS (build, tests, bench).
+
+Four other candidates were tried on 60-game depth-5 matches and rejected:
+internal iterative reduction **0.408** (the node already had a shallower
+search-for-a-table-move at line ~425, so this was a double reduction),
+singular extensions enabled by default **0.500**, the opt-in pawn-pairs NNUE
+head **0.408**, and correction history enabled by default **0.433**; all were
+reverted. Note that `tools/selfplay.py` binaries only load the net when
+`seger.nnue`/`seger.pairs` sit next to the executable — without them both
+sides silently run the classical eval.

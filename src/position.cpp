@@ -728,6 +728,10 @@ void Position::undoNullMove() {
 }
 
 bool Position::isRepetition() const {
+    // Both sides must undo their own move before the position can come back, so
+    // fewer than four reversible half-moves cannot repeat anything. This is the
+    // common case in search: most nodes sit right behind a capture or pawn move.
+    if (fifty_ < 4) return false;
     // Scan the path (at most to the last irreversible move) for an identical
     // key supplied by an even number of half-moves away.
     int end = fifty_;
