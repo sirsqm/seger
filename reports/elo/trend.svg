@@ -2,49 +2,54 @@
 <rect width="640" height="360" fill="white"/>
 <text x="320.0" y="18" text-anchor="middle" font-size="15" font-weight="bold">Seger absolute Elo over time</text>
 <line x1="60" y1="310.0" x2="620" y2="310.0" stroke="#ddd" stroke-width="1"/>
-<text x="54" y="314.0" text-anchor="end">2144</text>
+<text x="54" y="314.0" text-anchor="end">2062</text>
 <line x1="60" y1="254.0" x2="620" y2="254.0" stroke="#ddd" stroke-width="1"/>
-<text x="54" y="258.0" text-anchor="end">2290</text>
+<text x="54" y="258.0" text-anchor="end">2405</text>
 <line x1="60" y1="198.0" x2="620" y2="198.0" stroke="#ddd" stroke-width="1"/>
-<text x="54" y="202.0" text-anchor="end">2437</text>
+<text x="54" y="202.0" text-anchor="end">2748</text>
 <line x1="60" y1="142.0" x2="620" y2="142.0" stroke="#ddd" stroke-width="1"/>
-<text x="54" y="146.0" text-anchor="end">2583</text>
+<text x="54" y="146.0" text-anchor="end">3091</text>
 <line x1="60" y1="86.0" x2="620" y2="86.0" stroke="#ddd" stroke-width="1"/>
-<text x="54" y="90.0" text-anchor="end">2730</text>
+<text x="54" y="90.0" text-anchor="end">3434</text>
 <line x1="60" y1="30.0" x2="620" y2="30.0" stroke="#ddd" stroke-width="1"/>
-<text x="54" y="34.0" text-anchor="end">2876</text>
+<text x="54" y="34.0" text-anchor="end">3777</text>
 <line x1="60" y1="30" x2="60" y2="310" stroke="#333"/>
 <line x1="60" y1="310" x2="620" y2="310" stroke="#333"/>
 <text x="340.0" y="352" text-anchor="middle">report date</text>
-<line x1="60.0" y1="286.7" x2="60.0" y2="225.5" stroke="#888"/>
+<line x1="60.0" y1="286.7" x2="60.0" y2="260.5" stroke="#888"/>
 <line x1="56.0" y1="286.7" x2="64.0" y2="286.7" stroke="#888"/>
-<line x1="56.0" y1="225.5" x2="64.0" y2="225.5" stroke="#888"/>
-<line x1="172.0" y1="207.1" x2="172.0" y2="130.6" stroke="#888"/>
-<line x1="168.0" y1="207.1" x2="176.0" y2="207.1" stroke="#888"/>
-<line x1="168.0" y1="130.6" x2="176.0" y2="130.6" stroke="#888"/>
-<line x1="284.0" y1="179.9" x2="284.0" y2="114.9" stroke="#888"/>
-<line x1="280.0" y1="179.9" x2="288.0" y2="179.9" stroke="#888"/>
-<line x1="280.0" y1="114.9" x2="288.0" y2="114.9" stroke="#888"/>
-<line x1="396.0" y1="173.8" x2="396.0" y2="67.5" stroke="#888"/>
-<line x1="392.0" y1="173.8" x2="400.0" y2="173.8" stroke="#888"/>
-<line x1="392.0" y1="67.5" x2="400.0" y2="67.5" stroke="#888"/>
-<line x1="508.0" y1="162.3" x2="508.0" y2="79.0" stroke="#888"/>
-<line x1="504.0" y1="162.3" x2="512.0" y2="162.3" stroke="#888"/>
-<line x1="504.0" y1="79.0" x2="512.0" y2="79.0" stroke="#888"/>
-<line x1="620.0" y1="111.5" x2="620.0" y2="53.3" stroke="#888"/>
-<line x1="616.0" y1="111.5" x2="624.0" y2="111.5" stroke="#888"/>
+<line x1="56.0" y1="260.5" x2="64.0" y2="260.5" stroke="#888"/>
+<line x1="153.3" y1="252.7" x2="153.3" y2="220.0" stroke="#888"/>
+<line x1="149.3" y1="252.7" x2="157.3" y2="252.7" stroke="#888"/>
+<line x1="149.3" y1="220.0" x2="157.3" y2="220.0" stroke="#888"/>
+<line x1="246.7" y1="241.1" x2="246.7" y2="213.4" stroke="#888"/>
+<line x1="242.7" y1="241.1" x2="250.7" y2="241.1" stroke="#888"/>
+<line x1="242.7" y1="213.4" x2="250.7" y2="213.4" stroke="#888"/>
+<line x1="340.0" y1="238.5" x2="340.0" y2="193.1" stroke="#888"/>
+<line x1="336.0" y1="238.5" x2="344.0" y2="238.5" stroke="#888"/>
+<line x1="336.0" y1="193.1" x2="344.0" y2="193.1" stroke="#888"/>
+<line x1="433.3" y1="233.6" x2="433.3" y2="198.0" stroke="#888"/>
+<line x1="429.3" y1="233.6" x2="437.3" y2="233.6" stroke="#888"/>
+<line x1="429.3" y1="198.0" x2="437.3" y2="198.0" stroke="#888"/>
+<line x1="526.7" y1="211.9" x2="526.7" y2="187.1" stroke="#888"/>
+<line x1="522.7" y1="211.9" x2="530.7" y2="211.9" stroke="#888"/>
+<line x1="522.7" y1="187.1" x2="530.7" y2="187.1" stroke="#888"/>
+<line x1="620.0" y1="135.3" x2="620.0" y2="53.3" stroke="#888"/>
+<line x1="616.0" y1="135.3" x2="624.0" y2="135.3" stroke="#888"/>
 <line x1="616.0" y1="53.3" x2="624.0" y2="53.3" stroke="#888"/>
-<polyline points="60.0,256.1 172.0,168.9 284.0,147.4 396.0,120.7 508.0,120.7 620.0,82.4" fill="none" stroke="#1f77b4" stroke-width="2"/>
-<circle cx="60.0" cy="256.1" r="3.5" fill="#1f77b4"/>
+<polyline points="60.0,273.6 153.3,236.4 246.7,227.2 340.0,215.8 433.3,215.8 526.7,199.5 620.0,94.3" fill="none" stroke="#1f77b4" stroke-width="2"/>
+<circle cx="60.0" cy="273.6" r="3.5" fill="#1f77b4"/>
 <text x="60.0" y="326" text-anchor="middle" font-size="10">2026-10-10</text>
-<circle cx="172.0" cy="168.9" r="3.5" fill="#1f77b4"/>
-<text x="172.0" y="326" text-anchor="middle" font-size="10">2026-10-24</text>
-<circle cx="284.0" cy="147.4" r="3.5" fill="#1f77b4"/>
-<text x="284.0" y="326" text-anchor="middle" font-size="10">2026-10-28</text>
-<circle cx="396.0" cy="120.7" r="3.5" fill="#1f77b4"/>
-<text x="396.0" y="326" text-anchor="middle" font-size="10">2026-11-01</text>
-<circle cx="508.0" cy="120.7" r="3.5" fill="#1f77b4"/>
-<text x="508.0" y="326" text-anchor="middle" font-size="10">2026-12-01</text>
-<circle cx="620.0" cy="82.4" r="3.5" fill="#1f77b4"/>
-<text x="620.0" y="326" text-anchor="middle" font-size="10">2026-12-19</text>
+<circle cx="153.3" cy="236.4" r="3.5" fill="#1f77b4"/>
+<text x="153.3" y="326" text-anchor="middle" font-size="10">2026-10-24</text>
+<circle cx="246.7" cy="227.2" r="3.5" fill="#1f77b4"/>
+<text x="246.7" y="326" text-anchor="middle" font-size="10">2026-10-28</text>
+<circle cx="340.0" cy="215.8" r="3.5" fill="#1f77b4"/>
+<text x="340.0" y="326" text-anchor="middle" font-size="10">2026-11-01</text>
+<circle cx="433.3" cy="215.8" r="3.5" fill="#1f77b4"/>
+<text x="433.3" y="326" text-anchor="middle" font-size="10">2026-12-01</text>
+<circle cx="526.7" cy="199.5" r="3.5" fill="#1f77b4"/>
+<text x="526.7" y="326" text-anchor="middle" font-size="10">2026-12-19</text>
+<circle cx="620.0" cy="94.3" r="3.5" fill="#1f77b4"/>
+<text x="620.0" y="326" text-anchor="middle" font-size="10">2027-01-01</text>
 </svg>
