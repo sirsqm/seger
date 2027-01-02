@@ -111,6 +111,13 @@ A 1 MiB and a 2 MiB variant were also tried; 2 MiB gave ~+6.5% and 512 KiB
 sweet spot (a 32-thread search pays 128 MiB worst case, still modest next to a
 64 MiB default hash).
 
+A 60-game `--movetime 0.06` match of the new build against the parent scored
+**0.483** (16 W, 26 D, 18 L, +/- 88 at 95%): neutral within noise, as expected
+-- at a fixed depth both builds search byte-identical trees and only the nodes
+per second differ, and the ~+10 Elo that +9% nps might be worth is far below
+what 60 games can resolve. Kept on the nps measurement; the memo can only
+return a score the old code would have recomputed, so it cannot lose strength.
+
 Files touched: `src/eval.cpp`. `python3 tools/preflight.py`: RESULT: PASS
 (build, `make test`, bench).
 
