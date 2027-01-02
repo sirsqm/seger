@@ -88,6 +88,32 @@ control, not an official rating-list number; treat it as a ballpark. The
   noise, so treat it as a cheap removal of work on a hot path rather than a
   measured gain.
 
+## 2027-01-02: a bigger static-evaluation memo (kept, speed)
+
+`src/eval.cpp` -- the memo in front of `evaluateRaw()` was 2048 sets x 4 ways
+(128 KiB, 8192 entries). Profiling `bench 13` showed the miss rate, not the
+forward pass itself, was the problem: the search made 1.62M `evaluate()` calls
+and 1.24M of them reached `halfkp::evaluate()`, i.e. only ~23% hit. A search
+visits far more distinct positions than 8192 slots can hold, so the limit was
+capacity, not associativity. The table is now 65536 sets x 4 ways (4 MiB,
+262144 entries); the entry stays 16 bytes and the replacement policy is
+unchanged, so a hit still returns the exact cached score for the exact key.
+
+Measured: `bench 13` (startpos + the bench suite) reports the **identical node
+count of 1,858,185** with the old and new build, so the search tree is
+byte-identical and this is a pure speed change -- a fixed-depth A/B match would
+return 0.50 by construction, so none was run. Interleaved runs (base, new,
+base, new, base, new on an otherwise idle box): **1927/1857/1946 ms** for the
+parent (median 1927) against **1798/1760/1760 ms** with the larger memo (median
+1760), i.e. about **+9% nodes per second** (1.86M nodes: 963k -> 1.06M nps).
+A 1 MiB and a 2 MiB variant were also tried; 2 MiB gave ~+6.5% and 512 KiB
+~+1.5%, so the gain is monotone in capacity up to this point and 4 MiB is the
+sweet spot (a 32-thread search pays 128 MiB worst case, still modest next to a
+64 MiB default hash).
+
+Files touched: `src/eval.cpp`. `python3 tools/preflight.py`: RESULT: PASS
+(build, `make test`, bench).
+
 ## 2026-12-29: two search ideas tried and rejected
 
 Both were implemented on top of `main` and reverted; neither is in the tree.

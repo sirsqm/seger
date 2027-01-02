@@ -781,11 +781,12 @@ int evaluate(const Position& pos) {
         uint64_t key = 0;  // 0 marks an empty slot; a real key is tagged off 0
         int32_t score = 0;
     };
-    // Four ways per set inside the same 128 KiB the direct-mapped table used.
-    // The hit rate was limited by index conflicts, not by capacity: two keys
-    // that hash to the same set used to evict each other on every visit, and
-    // the two slots now give the second key somewhere to live instead.
-    static constexpr size_t SETS = 1 << 11;
+    // Four ways per set. The hit rate was limited by capacity rather than
+    // associativity: a search visits far more distinct positions than the old
+    // 8192-entry (128 KiB) table held, so most lookups missed. At 4 MiB the
+    // memo skips the NNUE forward pass often enough to be worth the memory
+    // (see AGENTS.md), while still being a small fraction of the hash table.
+    static constexpr size_t SETS = 1 << 16;
     static constexpr int WAYS = 4;
     struct Cache {
         std::array<Entry, SETS * WAYS> slots{};
